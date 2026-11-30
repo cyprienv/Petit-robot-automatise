@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Petit robot automatisé</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon-192.png">
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font:15px/1.4 system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
@@ -26,7 +29,7 @@ input[type=range]{width:100%}
 <div id="corner" title="Réglages"></div>
 <div id="panel">
   <h2>Petit robot automatisé</h2>
-  <p>Ferme l'app DJI Ronin avant de connecter. Touche le coin en haut à droite pour rouvrir ce panneau.</p>
+  <p>Ferme l'app DJI Ronin avant de connecter. Pour revenir ici : touche deux fois rapidement le visage (ça arrête le robot) ou touche le coin en haut à droite.</p>
   <button id="bt" class="main">Connecter le Ronin</button>
   <button id="life">Démarrer la vie du robot</button>
   <button id="home">Revenir au centre</button>
@@ -231,17 +234,35 @@ async function lifeLoop(){
     await moveTo({pan:0,tilt:0,nod:0},2);
   }
 }
+async function stopLife(){alive=false;await still();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot'}
 $('#life').addEventListener('click',async()=>{
-  if(alive){alive=false;await still();F.mood='normal';F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot';return}
+  if(alive){await stopLife();return}
   alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();
   $('#panel').classList.add('hide');lifeLoop();
 });
 $('#home').addEventListener('click',async()=>{alive=false;$('#life').textContent='Démarrer la vie du robot';await moveTo({pan:0,tilt:0,nod:0},1.5);F.mood='normal';look(0,0)});
 
 /* ---------- Écran ---------- */
-async function keepAwake(){try{await document.documentElement.requestFullscreen()}catch(_){}try{await navigator.wakeLock.request('screen')}catch(_){}}
+async function keepAwake(){
+  try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen({navigationUI:'hide'})}catch(_){}
+  try{await screen.orientation.lock('landscape')}catch(_){}
+  try{await navigator.wakeLock.request('screen')}catch(_){}
+}
+// N'importe quel toucher remet le plein écran et le paysage (le navigateur exige un geste)
+addEventListener('pointerdown',()=>{if(!document.fullscreenElement)keepAwake()},{capture:true});
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)try{screen.orientation.lock('landscape').catch(()=>{})}catch(_){}});
+// Lancé comme appli installée : déjà en plein écran, on verrouille le paysage
+if(matchMedia('(display-mode: fullscreen)').matches)try{screen.orientation.lock('landscape').catch(()=>{})}catch(_){}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)try{navigator.wakeLock.request('screen')}catch(_){}});
-$('#corner').addEventListener('click',()=>$('#panel').classList.toggle('hide'));
+$('#corner').addEventListener('click',()=>$('#panel').classList.remove('hide'));
+// Double tap n'importe où sur le visage : stop le robot et retour au panneau de contrôle
+let lastTap=0,lastX=0,lastY=0;
+c.addEventListener('pointerdown',e=>{
+  const now=performance.now();
+  if(now-lastTap<350&&Math.hypot(e.clientX-lastX,e.clientY-lastY)<60){lastTap=0;stopLife();$('#panel').classList.remove('hide');return}
+  lastTap=now;lastX=e.clientX;lastY=e.clientY;
+});
 $('#close').addEventListener('click',()=>$('#panel').classList.add('hide'));
 }
 </script>
