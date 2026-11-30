@@ -10,303 +10,393 @@
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font:15px/1.4 system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#cam{position:fixed;left:0;bottom:0;width:4px;height:3px;opacity:.01;pointer-events:none}
+#cam.preview{left:12px;bottom:12px;width:200px;height:150px;opacity:1;z-index:4;border:1px solid #fff;transform:scaleX(-1)}
 #corner{position:fixed;top:0;right:0;width:70px;height:70px;z-index:2}
-#panel{position:fixed;inset:auto 12px 12px auto;top:12px;width:min(360px,calc(100vw - 24px));overflow:auto;background:#0d0d0d;border:1px solid #333;border-radius:14px;padding:16px;z-index:3}
+#panel{position:fixed;top:12px;right:12px;bottom:12px;width:min(380px,calc(100vw - 24px));overflow:auto;background:#0d0d0d;border:1px solid #333;border-radius:14px;padding:16px;z-index:3}
 #panel.hide{display:none}
-#panel h2{margin:0 0 4px;font-size:17px}
-#panel p{margin:0 0 12px;color:#888;font-size:13px}
+h2{margin:0 0 4px;font-size:17px}
+h3{margin:18px 0 0;font-size:13px;color:#fff;border-top:1px solid #222;padding-top:12px}
+.hint{margin:4px 0 0;color:#888;font-size:12.5px}
 button{font:600 15px system-ui;color:#fff;background:#1a1a1a;border:1px solid #333;border-radius:10px;min-height:46px;padding:0 14px;width:100%;margin-top:8px}
 button.main{background:#fff;color:#000}
-label{display:flex;justify-content:space-between;font-size:13px;color:#aaa;margin-top:12px}
+label.r{display:flex;justify-content:space-between;font-size:13px;color:#aaa;margin-top:12px}
 input[type=range]{width:100%}
-.chk{display:flex;gap:8px;align-items:center;color:#ccc;font-size:14px;margin-top:8px}
-.chk input{width:20px;height:20px}
-#st{font-size:13px;color:#888;margin-top:10px;min-height:1.4em}
+label.c{display:flex;gap:10px;align-items:center;color:#ccc;font-size:14px;margin-top:10px}
+label.c input{width:20px;height:20px;flex:none}
+.st{font-size:12.5px;color:#777;margin-top:8px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<video id="cam" muted playsinline autoplay style="position:fixed;left:0;bottom:0;width:4px;height:3px;opacity:.01;pointer-events:none"></video>
-<div id="corner" title="Réglages"></div>
+<video id="cam" muted playsinline autoplay></video>
+<div id="corner"></div>
+
 <div id="panel">
   <h2>Petit robot automatisé</h2>
-  <p>Ferme l'app DJI Ronin avant de connecter. Pour revenir ici : touche deux fois rapidement le visage (ça arrête le robot) ou touche le coin en haut à droite.</p>
+  <p class="hint">Ferme l'app DJI Ronin avant de connecter. Pour revenir ici : deux touchers rapides sur le visage (ça arrête le robot), ou le coin en haut à droite.</p>
   <button id="bt" class="main">Connecter le Ronin</button>
   <button id="life">Démarrer la vie du robot</button>
   <button id="home">Revenir au centre</button>
-  <div id="st">Pas connecté · le visage tourne quand même, pour tester</div>
+  <div class="st" id="st">Pas connecté · le visage marche quand même, pour tester</div>
 
-  <label>Vitesse de base <b id="vSpeed"></b></label><input id="speed" type="range" min="80" max="600" step="10">
-  <label>Amplitude des gestes <b id="vAmp"></b></label><input id="amp" type="range" min="20" max="150" step="5">
-  <label>Durée éveillé (min) <b id="vAwake"></b></label><input id="awake" type="range" min="1" max="20" step="1">
-  <label>Durée du sommeil (s) <b id="vSleep"></b></label><input id="sleep" type="range" min="5" max="120" step="5">
-  <label>Luminosité <b id="vBright"></b></label><input id="bright" type="range" min="20" max="100" step="5">
-  <label>Position de la ligne morte (%) <b id="vLine"></b></label><input id="line" type="range" min="0" max="100" step="1">
-  <div class="chk"><input type="checkbox" id="lineV"><span>Ligne verticale (sinon horizontale)</span></div>
-  <div class="chk"><input type="checkbox" id="lineShow"><span>Afficher la ligne pour la caler</span></div>
-  <div class="chk"><input type="checkbox" id="invPan"><span>Inverser tourner</span></div>
-  <div class="chk"><input type="checkbox" id="invTilt"><span>Inverser pencher</span></div>
-  <div class="chk"><input type="checkbox" id="invNod"><span>Inverser hocher</span></div>
-  <div class="chk"><input type="checkbox" id="vision"><span>Suivre les gens avec la caméra</span></div>
-  <div class="chk"><input type="checkbox" id="camMirror"><span>Inverser le suivi gauche/droite</span></div>
-  <div class="chk"><input type="checkbox" id="camPrev"><span>Aperçu de la caméra (pour vérifier)</span></div>
-  <div id="eye" style="font-size:12px;color:#666;margin-top:6px">Caméra : pas encore démarrée</div>
-  <div class="chk"><input type="checkbox" id="clap"><span>Réagir aux claquements de mains</span></div>
-  <div class="chk"><input type="checkbox" id="clap2"><span>Exiger 2 claquements pour le réveiller (sinon 1 ou 2)</span></div>
-  <label>Sensibilité du micro <b id="vClapSens"></b></label><input id="clapSens" type="range" min="10" max="100" step="5">
-  <div class="chk"><input type="checkbox" id="voice"><span>Te regarde quand tu lui parles</span></div>
-  <div class="chk"><input type="checkbox" id="soundMirror"><span>Inverser la direction du son</span></div>
-  <p style="margin-top:8px">Éveillé : un bruit fort, il se tourne vers lui. Deux claquements rapprochés, il se rendort.</p>
-  <div class="chk"><input type="checkbox" id="auto"><span>Se réveille et se rendort aussi tout seul</span></div>
-  <div id="ear" style="font-size:12px;color:#666;margin-top:6px">Micro : pas encore démarré</div>
+  <h3>Écran</h3>
+  <label class="c"><input type="checkbox" id="flip"><span>Paysage inversé (si l'image est à l'envers sur le support)</span></label>
+  <label class="r">Position de la ligne cassée <b id="v-line"></b></label><input id="line" type="range" min="0" max="100" step="0.5">
+  <label class="c"><input type="checkbox" id="lineShow"><span>Montrer la ligne en rouge pour la caler</span></label>
+  <p class="hint">Le réglage suit le téléphone lui-même : il reste bon même si l'écran tourne.</p>
+  <label class="r">Luminosité <b id="v-bright"></b></label><input id="bright" type="range" min="20" max="100" step="5">
+
+  <h3>Mouvements</h3>
+  <label class="r">Vitesse de base <b id="v-speed"></b></label><input id="speed" type="range" min="80" max="600" step="10">
+  <label class="r">Amplitude des gestes (%) <b id="v-amp"></b></label><input id="amp" type="range" min="20" max="150" step="5">
+  <label class="c"><input type="checkbox" id="invPan"><span>Inverser tourner</span></label>
+  <label class="c"><input type="checkbox" id="invTilt"><span>Inverser pencher</span></label>
+  <label class="c"><input type="checkbox" id="invNod"><span>Inverser haut/bas</span></label>
+
+  <h3>Sommeil</h3>
+  <label class="c"><input type="checkbox" id="auto"><span>Se réveille et se rendort aussi tout seul</span></label>
+  <label class="r">Durée éveillé (min) <b id="v-awake"></b></label><input id="awake" type="range" min="1" max="20" step="1">
+  <label class="r">Durée du sommeil (s) <b id="v-sleep"></b></label><input id="sleep" type="range" min="5" max="120" step="5">
+
+  <h3>Caméra</h3>
+  <label class="c"><input type="checkbox" id="vision"><span>Suivre les gens avec la caméra</span></label>
+  <label class="c"><input type="checkbox" id="camMirror"><span>Inverser le suivi gauche/droite</span></label>
+  <label class="c"><input type="checkbox" id="camPrev"><span>Aperçu de la caméra (pour vérifier)</span></label>
+  <div class="st" id="eye">Caméra : pas encore démarrée</div>
+
+  <h3>Son</h3>
+  <label class="c"><input type="checkbox" id="clap"><span>Réagir aux claquements et aux bruits forts</span></label>
+  <label class="c"><input type="checkbox" id="clap2"><span>Exiger 2 claquements pour le réveiller</span></label>
+  <label class="c"><input type="checkbox" id="voice"><span>Te regarde quand tu lui parles</span></label>
+  <label class="c"><input type="checkbox" id="soundMirror"><span>Inverser la direction du son</span></label>
+  <label class="r">Sensibilité du micro <b id="v-clapSens"></b></label><input id="clapSens" type="range" min="10" max="100" step="5">
+  <p class="hint">Endormi : un claquement le réveille. Éveillé : un bruit fort, il se tourne vers lui ; deux claquements rapprochés, il se rendort.</p>
+  <div class="st" id="ear">Micro : pas encore démarré</div>
+
   <button id="close">Fermer le panneau</button>
 </div>
+
 <script>
 {
+/* =========================================================
+   OUTILS
+   ========================================================= */
 const $=s=>document.querySelector(s);
-const c=$('#c'),x=c.getContext('2d');
-const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
-let asleep=false,wakeReq=false,sleepReq=false;
-const wait=ms=>new Promise(r=>{const t0=performance.now(),id=setInterval(()=>{if(performance.now()-t0>=ms||(ms>200&&(asleep?wakeReq:(sleepReq||soundReq||voiceReq||followWanted())))){clearInterval(id);r()}},30)});
+const rand=(a,b)=>a+Math.random()*(b-a);
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const now=()=>performance.now();
+const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
 
-/* ---------- Réglages (gardés sur le téléphone) ---------- */
-const DEF={speed:300,amp:100,sleep:10,awake:4,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false,vision:true,camMirror:false,soundMirror:false,camPrev:false,clap:true,voice:true,clapN:1,clapSens:50,auto:true};
-let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('robot')||'{}')}}catch(_){}
-const save=()=>{try{localStorage.setItem('robot',JSON.stringify(S))}catch(_){}};
-for(const k of['speed','amp','sleep','awake','bright','line','clapSens']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
-for(const k of['lineV','lineShow','invPan','invTilt','invNod','clap','auto','vision','camMirror','soundMirror','camPrev','voice']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
+/* =========================================================
+   RÉGLAGES (gardés sur le téléphone)
+   ========================================================= */
+const DEF={speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
+  invPan:false,invTilt:false,invNod:false,auto:true,vision:true,camMirror:false,camPrev:false,
+  clap:true,clap2:false,voice:true,soundMirror:false,clapSens:50};
+let S={...DEF};
+try{const saved=JSON.parse(localStorage.getItem('robot2')||'{}');S={...DEF,...saved}}catch(_){}
+const save=()=>{try{localStorage.setItem('robot2',JSON.stringify(S))}catch(_){}};
+for(const k of['speed','amp','awake','sleep','bright','line','clapSens']){
+  const el=$('#'+k),out=$('#v-'+k);el.value=S[k];out.textContent=S[k];
+  el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()});
+}
+for(const k of['lineShow','flip','invPan','invTilt','invNod','auto','vision','camMirror','camPrev','clap','clap2','voice','soundMirror']){
+  const el=$('#'+k);el.checked=S[k];
+  el.addEventListener('change',()=>{S[k]=el.checked;save();if(k==='flip')lockOrientation()});
+}
 
-/* ---------- Protocole DJI (décodé depuis la capture) ---------- */
+/* =========================================================
+   PROTOCOLE DJI DU RONIN-S (décodé depuis la capture Bluetooth)
+   ========================================================= */
 function crc8(d){let c=0x77;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8C:c>>1}return c}
 function crc16(d){let c=0x3692;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8408:c>>1}return c}
+const hex=h=>new Uint8Array(h.match(/../g).map(v=>parseInt(v,16)));
 let seq=0x2000+Math.floor(Math.random()*0x1000);
 function frame(set,id,payload,rcv=0x04,type=0x40){
   payload=payload||new Uint8Array(0);
   const n=13+payload.length,f=new Uint8Array(n);
   f[0]=0x55;f[1]=n&0xff;f[2]=((n>>8)&3)|4;f[3]=crc8(f.subarray(0,3));
-  f[4]=2;f[5]=rcv;f[6]=seq&0xff;f[7]=seq>>8&0xff;seq=(seq+1)&0xffff;
+  f[4]=0x02;f[5]=rcv;f[6]=seq&0xff;f[7]=(seq>>8)&0xff;seq=(seq+1)&0xffff;
   f[8]=type;f[9]=set;f[10]=id;f.set(payload,11);
-  const k=crc16(f.subarray(0,n-2));f[n-2]=k&0xff;f[n-1]=k>>8;return f;
+  const k=crc16(f.subarray(0,n-2));f[n-2]=k&0xff;f[n-1]=k>>8;
+  return f;
 }
-const hex=h=>new Uint8Array(h.match(/../g).map(v=>parseInt(v,16)));
-// Ronin : pitch = pencher la tête, roll = hocher, yaw = tourner (visage monté sur le flanc gauche)
-function joy(pitch,roll,yaw){
-  const p=new Uint8Array(9),v=new DataView(p.buffer),cl=q=>Math.max(364,Math.min(1684,Math.round(1024+q)));
-  v.setUint16(0,cl(pitch),true);v.setUint16(2,cl(roll),true);v.setUint16(4,cl(yaw),true);p[8]=2;
-  return frame(4,1,p);
+// Vitesses autour de 1024 (= immobile). Ronin : pitch = pencher, roll = haut/bas, yaw = tourner
+function joyFrame(pitch,roll,yaw){
+  const p=new Uint8Array(9),v=new DataView(p.buffer),q=x=>clamp(Math.round(1024+x),364,1684);
+  v.setUint16(0,q(pitch),true);v.setUint16(2,q(roll),true);v.setUint16(4,q(yaw),true);p[8]=2;
+  return frame(0x04,0x01,p);
 }
-let dev=null,tx=null,busy=Promise.resolve(),hbTimer=null;
-function send(f){if(!tx)return busy;busy=busy.then(async()=>{for(let i=0;i<f.length;i+=20)await tx.writeValueWithoutResponse(f.slice(i,i+20))}).catch(()=>{});return busy}
-const HB12=hex('1051010000000c00005000f1036624c01d00001c');
-function heartbeat(){send(frame(0,0x0e,hex('00'),0xe5,0x80));send(frame(4,0x12,HB12,0xe5,0))}
+
+/* ---------- Bluetooth ---------- */
+let dev=null,tx=null,queue=Promise.resolve(),hbTimer=null;
+function send(f){
+  if(!tx)return queue;
+  queue=queue.then(async()=>{for(let i=0;i<f.length;i+=20)await tx.writeValueWithoutResponse(f.slice(i,i+20))}).catch(()=>{});
+  return queue;
+}
+const HB=hex('1051010000000c00005000f1036624c01d00001c');
+function heartbeat(){send(frame(0x00,0x0e,hex('00'),0xe5,0x80));send(frame(0x04,0x12,HB,0xe5,0x00))}
 async function handshake(){
   heartbeat();
   await send(frame(0,1,null,4));await send(frame(0,1,null,4));
   await send(frame(0x0d,1,new Uint8Array(9),0xe5));await send(frame(7,0x0e,null,0x27));
-  await send(frame(0,1,null,4));await send(frame(0,0x32,hex('11'),0xe5));await send(frame(0,0x32,hex('11'),0xe5));
+  await send(frame(0,1,null,4));
+  await send(frame(0,0x32,hex('11'),0xe5));await send(frame(0,0x32,hex('11'),0xe5));
   for(const r of[0x24,0x44,0x64,0xe5,0xc5])await send(frame(0,1,null,r));
 }
-const st=m=>$('#st').textContent=m;
-
+const status=m=>$('#st').textContent=m;
 $('#bt').addEventListener('click',async()=>{
-  if(dev&&dev.gatt.connected){await still();dev.gatt.disconnect();return}
-  if(!navigator.bluetooth){st('Bluetooth web indisponible : utilise Chrome.');return}
+  if(dev&&dev.gatt.connected){await halt();dev.gatt.disconnect();return}
+  if(!navigator.bluetooth){status('Bluetooth web indisponible : utilise Chrome.');return}
   try{
     dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xfff0]});
-    st('Connexion…');
-    dev.addEventListener('gattserverdisconnected',()=>{tx=null;clearInterval(hbTimer);$('#bt').textContent='Connecter le Ronin';st('Déconnecté · le visage continue sans bouger la tête')});
+    status('Connexion…');
+    dev.addEventListener('gattserverdisconnected',()=>{tx=null;clearInterval(hbTimer);$('#bt').textContent='Connecter le Ronin';status('Déconnecté · le visage continue sans bouger la tête')});
     const srv=await(await dev.gatt.connect()).getPrimaryService(0xfff0);
     tx=await srv.getCharacteristic(0xfff5);
-    const nt=await srv.getCharacteristic(0xfff4);await nt.startNotifications();
+    await(await srv.getCharacteristic(0xfff4)).startNotifications();
     await handshake();hbTimer=setInterval(heartbeat,1000);
-    $('#bt').textContent='Déconnecter';st('Connecté à '+(dev.name||'Ronin'));
-    keepAwake();
-  }catch(e){st('Échec : '+e.message)}
+    $('#bt').textContent='Déconnecter';status('Connecté à '+(dev.name||'Ronin'));
+    goFullscreen();
+  }catch(e){status('Échec : '+e.message)}
 });
 
-/* ---------- Mouvement : position estimée + gestes doux ---------- */
-// Le Ronin reçoit des vitesses : on intègre ce qu'on envoie pour savoir à peu près où est la tête.
-const pos={pan:0,tilt:0,nod:0};   // en "unités·s" (vitesse × secondes)
-const LIM={pan:900,tilt:300,nod:260};
+/* =========================================================
+   MOUVEMENT
+   Le Ronin reçoit des vitesses, pas des positions : on additionne
+   ce qu'on envoie pour estimer où est la tête.
+   pan = tourner, tilt = pencher la tête, nod = regarder haut/bas
+   ========================================================= */
+const pos={pan:0,tilt:0,nod:0};
+const LIM={pan:900,tilt:300,nod:240};
 let vel={pan:0,tilt:0,nod:0},moveId=0;
+const AXES=['pan','tilt','nod'];
+const amp=()=>S.amp/100;
+const lim=ax=>LIM[ax]*amp();
 function sendVel(){
-  const sP=S.invPan?1:-1,sT=S.invTilt?-1:1,sN=S.invNod?-1:1;
-  send(joy(vel.tilt*sT,vel.nod*sN,vel.pan*sP));
+  send(joyFrame(vel.tilt*(S.invTilt?-1:1),vel.nod*(S.invNod?-1:1),vel.pan*(S.invPan?1:-1)));
 }
 setInterval(()=>{if(tx)sendVel()},100);
-// Va vers une cible avec une accélération et un freinage en douceur (profil en sinus)
-async function moveTo(t,minDur=0.6){
-  const id=++moveId,a=S.amp/100;
-  const d={};
-  for(const ax of['pan','tilt','nod']){
-    const goal=t[ax]===undefined?pos[ax]:Math.max(-LIM[ax],Math.min(LIM[ax],t[ax]))*a;
-    d[ax]=goal-pos[ax];
-  }
-  const big=Math.max(Math.abs(d.pan),Math.abs(d.tilt),Math.abs(d.nod));
-  const vmax=Math.min(640,S.speed*(t.slow||sp()));
-  const T=Math.max(minDur*(t.slow>1.3?0.4:1),big*Math.PI/(2*vmax));
-  const t0=performance.now();
-  while(true){
-    if(id!==moveId){vel={pan:0,tilt:0,nod:0};return}
-    if(t.seek&&faceFresh()){vel={pan:0,tilt:0,nod:0};return 'found'}
-    const el=(performance.now()-t0)/1000;if(el>=T)break;
-    const k=Math.PI/(2*T)*Math.sin(Math.PI*el/T);
-    vel={pan:d.pan*k,tilt:d.tilt*k,nod:d.nod*k};
-    await wait(50);
-    for(const ax in vel)pos[ax]+=vel[ax]*0.05;
-  }
-  vel={pan:0,tilt:0,nod:0};
-  if(tx)for(let i=0;i<2;i++)sendVel();
-}
-async function still(){moveId++;vel={pan:0,tilt:0,nod:0};if(tx)for(let i=0;i<3;i++)await send(joy(0,0,0))}
+function integrate(dt){for(const ax of AXES)pos[ax]+=vel[ax]*dt}
+function zero(){vel={pan:0,tilt:0,nod:0}}
 
-/* ---------- Visage : grille de points OLED ---------- */
-const F={wink:0,winkUntil:0,open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0};
-let W=0,H=0,D=1;
-function size(){D=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;x.setTransform(D,0,0,D,0,0)}
-addEventListener('resize',size);size();
-function eyeAt(px,py,ex,ey,ew,eh,mood,side){
-  let dx=(px-ex)/ew,dy=(py-ey)/eh;
-  if(mood==='sleep'){const curve=0.35*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy-curve)<0.22}
-  if(side===1&&performance.now()<F.winkUntil){const curve=0.25*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy*Math.max(0.06,F.open)-curve*0.5)<0.12}
-  if(mood==='happy'){const curve=-0.35*(1-Math.min(1,dx*dx))+0.15;return Math.abs(dx)<=1&&Math.abs(dy-curve)<0.24}
+// Va en douceur vers une cible (valeurs en "fraction de la limite", de -1 à 1)
+// opts : slow (multiplicateur de vitesse), min (durée mini en s), seek (s'arrête si un visage apparaît)
+async function moveTo(t,opts={}){
+  const id=++moveId,d={};
+  for(const ax of AXES)d[ax]=t[ax]===undefined?0:clamp(t[ax],-1,1)*lim(ax)-pos[ax];
+  const big=Math.max(...AXES.map(ax=>Math.abs(d[ax])));
+  const vmax=Math.min(640,S.speed*(opts.slow||speedMood()));
+  const T=Math.max(opts.min||0.5,big*Math.PI/(2*vmax));
+  const t0=now();
+  while(true){
+    if(id!==moveId){zero();return 'cancel'}
+    if(opts.seek&&faceFresh()){zero();return 'found'}
+    const el=(now()-t0)/1000;if(el>=T)break;
+    const k=Math.PI/(2*T)*Math.sin(Math.PI*el/T);   // accélère puis freine
+    for(const ax of AXES)vel[ax]=d[ax]*k;
+    await sleepMs(50);integrate(0.05);
+  }
+  zero();return 'done';
+}
+const here=ax=>pos[ax]/lim(ax);           // position actuelle en fraction de la limite
+async function halt(){moveId++;zero();if(tx)for(let i=0;i<3;i++)await send(joyFrame(0,0,0))}
+
+/* =========================================================
+   VISAGE : grille de points sur écran OLED
+   ========================================================= */
+const c=$('#c'),g=c.getContext('2d');
+const F={open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0,wink:0,winkUntil:0};
+const look=(x,y=0)=>{F.lxT=x;F.lyT=y};
+let W=0,H=0;
+function resize(){const D=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;g.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',resize);resize();
+
+// La ligne cassée est verticale quand le téléphone est en portrait, à S.line % depuis la gauche.
+// On la convertit selon l'orientation actuelle de l'écran.
+function deadLine(){
+  const p=S.line/100,a=(screen.orientation&&screen.orientation.angle)||0;
+  if(a===90)return{v:false,at:(1-p)*H};
+  if(a===270)return{v:false,at:p*H};
+  if(a===180)return{v:true,at:(1-p)*W};
+  return{v:true,at:p*W};
+}
+// Forme d'un œil : renvoie true si le point (dx,dy normalisés de -1 à 1) est allumé
+function inEye(dx,dy,mood,side){
+  if(mood==='sleep'){const cv=0.35*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy-cv)<0.22}
+  if(mood==='happy'){const cv=-0.35*(1-Math.min(1,dx*dx))+0.15;return Math.abs(dx)<=1&&Math.abs(dy-cv)<0.24}
   if(mood==='curious'){const s=side<0?1.18:0.82;dx/=s;dy/=s}
   return dx**4+dy**4<=1;
 }
-function render(now){
-  const e=0.06+0.3*E;
+function render(){
+  const t=now(),e=0.06+0.3*E;
   F.lx+=(F.lxT-F.lx)*e;F.ly+=(F.lyT-F.ly)*e;F.glow+=(F.glowT-F.glow)*0.05;
-  const blink=now<F.blinkUntil;F.open+=((blink?0.06:F.openT)-F.open)*(blink?0.5:0.15);
-  x.fillStyle='#000';x.fillRect(0,0,W,H);
+  const blink=t<F.blinkUntil;F.open+=((blink?0.06:F.openT)-F.open)*(blink?0.5:0.15);
+  g.fillStyle='#000';g.fillRect(0,0,W,H);
   const step=Math.max(9,Math.round(Math.min(W,H)/15));
-  const cols=Math.floor(W/step),rows=Math.floor(H/step),ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
-  const cx=W/2,cy=H/2,ew=Math.min(W*0.13,H*0.3),eh=Math.min(H*0.3,W*0.2)*Math.max(0.06,F.open);
-  const wk=now<F.winkUntil?F.wink:0,ehL=eh,ehR=eh,mL=wk===-1?'happy':F.mood,mR=wk===1?'happy':F.mood;   // clin d'œil
-  const gap=Math.min(W*0.22,H*0.55),lookX=F.lx*W*0.12,lookY=F.ly*H*0.12;
-  const lineP=S.line/100*(S.lineV?W:H),lineHalf=step*0.75;
-  const a=S.bright/100*F.glow,r=step*0.32;
-  x.fillStyle=`rgba(255,255,255,${a})`;
+  const cols=Math.floor(W/step),rows=Math.floor(H/step);
+  const ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
+  const ew=Math.min(W*0.13,H*0.3),fullH=Math.min(H*0.3,W*0.2),eh=fullH*Math.max(0.06,F.open);
+  const gap=Math.min(W*0.22,H*0.55),cx=W/2+F.lx*W*0.12,cy=H/2+F.ly*H*0.12;
+  const wk=t<F.winkUntil?F.wink:0;
+  const eyes=[
+    {x:cx-gap,side:-1,h:wk===-1?fullH:eh,mood:wk===-1?'happy':F.mood},
+    {x:cx+gap,side:1, h:wk===1?fullH:eh, mood:wk===1?'happy':F.mood}];
+  const L=deadLine(),band=step*0.75;
+  g.fillStyle=`rgba(255,255,255,${S.bright/100*F.glow})`;
+  const r=step*0.32;
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
     const px=ox+i*step,py=oy+j*step;
-    if(Math.abs((S.lineV?px:py)-lineP)<lineHalf)continue;
-    const lit=eyeAt(px,py,cx-gap+lookX,cy+lookY,ew,wk===-1?Math.min(H*0.3,W*0.2):ehL,mL,-1)||eyeAt(px,py,cx+gap+lookX,cy+lookY,ew,wk===1?Math.min(H*0.3,W*0.2):ehR,mR,1);
-    if(lit){x.beginPath();x.arc(px,py,r,0,7);x.fill()}
+    if(Math.abs((L.v?px:py)-L.at)<band)continue;          // jamais de point sur la ligne cassée
+    let lit=false;
+    for(const ey of eyes)if(inEye((px-ey.x)/ew,(py-cy)/ey.h,ey.mood,ey.side)){lit=true;break}
+    if(lit){g.beginPath();g.arc(px,py,r,0,7);g.fill()}
   }
-  if(S.lineShow&&!$('#panel').classList.contains('hide')){x.fillStyle='rgba(255,60,60,.6)';S.lineV?x.fillRect(lineP-1,0,2,H):x.fillRect(0,lineP-1,W,2)}
+  if(S.lineShow&&!$('#panel').classList.contains('hide')){
+    g.fillStyle='rgba(255,40,40,.8)';L.v?g.fillRect(L.at-1,0,2,H):g.fillRect(0,L.at-1,W,2);
+  }
   requestAnimationFrame(render);
 }
+let E=0.4;                                   // énergie / humeur, utilisée dès le premier rendu
 requestAnimationFrame(render);
-// Clignements naturels quand il est éveillé
-(async function blinks(){while(true){await wait(rand(2200,6500));if(F.mood!=='sleep'){F.blinkUntil=performance.now()+140;if(Math.random()<0.2){await wait(260);F.blinkUntil=performance.now()+120}}}})();
+(async function blinks(){while(true){await sleepMs(rand(2200,6500));if(F.mood!=='sleep'){F.blinkUntil=now()+140;if(Math.random()<0.2){await sleepMs(260);F.blinkUntil=now()+120}}}})();
 
-/* ---------- Comportements ---------- */
-let alive=false;
-/* Énergie : 0 = dans la lune (lent, paupières lourdes), 1 = alerte (rapide, yeux grands ouverts) */
-let E=0.4;
-const sp=()=>0.35+1.4*E;            // multiplicateur de vitesse selon l'humeur
+/* =========================================================
+   ÉTAT DU ROBOT
+   ========================================================= */
+let alive=false,asleep=false,following=false;
+let wakeReq=false,sleepReq=false,soundReq=null,voiceReq=null;
+// Attente qui s'interrompt dès que quelque chose demande son attention
+function pending(){return asleep?wakeReq:(sleepReq||!!soundReq||!!voiceReq||followWanted())}
+function wait(ms){return new Promise(r=>{const t0=now(),id=setInterval(()=>{if(now()-t0>=ms||(ms>200&&pending())){clearInterval(id);r()}},30)})}
+
+// Humeur : 0 = dans la lune (lent, paupières lourdes), 1 = alerte (rapide, grands yeux)
+const speedMood=()=>0.35+1.4*E;
 function drift(){
-  if(Math.random()<0.12)E=rand(0.85,1);            // sursaut soudain
-  else E=Math.max(0,Math.min(1,E+rand(-0.3,0.25)+(0.35-E)*0.25));
-  if(F.mood!=='sleep'&&F.mood!=='curious')F.openT=0.65+0.45*E;  // paupières lourdes quand il rêvasse
+  if(Math.random()<0.12)E=rand(0.85,1);
+  else E=clamp(E+rand(-0.3,0.25)+(0.35-E)*0.25,0,1);
+  if(F.mood==='normal')F.openT=0.65+0.45*E;
 }
-const look=(lx,ly=0)=>{F.lxT=lx;F.lyT=ly};
-async function gestureTurn(){
-  const dir=pick([-1,1]),amt=rand(0.35,1)*LIM.pan*dir;
-  look(dir*0.9,rand(-0.2,0.2));await wait(rand(250,450));            // les yeux partent en premier
-  const m=moveTo({pan:amt,nod:rand(-0.3,0.3)*LIM.nod,slow:sp()});
+
+/* =========================================================
+   GESTES (sans hochement de tête)
+   ========================================================= */
+async function gTurn(){
+  const dir=pick([-1,1]),to=dir*rand(0.35,1);
+  look(dir*0.9,rand(-0.15,0.15));await wait(rand(250,450));    // les yeux partent avant la tête
+  const m=moveTo({pan:to,tilt:0,nod:here('nod')});
   await wait(400);look(dir*0.3,F.lyT*0.5);await m;look(rand(-0.15,0.15),rand(-0.1,0.1));
   await wait(rand(1200,3500)*(1.4-E));
 }
-// Dans la lune : paupières mi-closes, la tête dérive très lentement, le regard flotte
-async function gestureDreamy(){
-  E=Math.min(E,0.15);F.openT=0.55;look(rand(-0.4,0.4),-0.35);
-  await moveTo({pan:pos.pan/(S.amp/100)+rand(-0.35,0.35)*LIM.pan,nod:rand(0.1,0.5)*LIM.nod,tilt:rand(-0.4,0.4)*LIM.tilt,slow:0.18},2.5);
-  look(rand(-0.3,0.3),-0.25);await wait(rand(2500,5000));
-  await moveTo({tilt:0,slow:0.25},2);
-}
-// Hop ! Quelque chose attire son attention : les yeux sautent, la tête suit d'un coup, puis il se fige
-async function gestureHop(){
-  E=1;const dir=pick([-1,1]);
-  F.lx=F.lxT=dir;F.ly=F.lyT=rand(-0.3,0.2);F.openT=1.2;
-  await moveTo({pan:pos.pan/(S.amp/100)+dir*rand(0.3,0.55)*LIM.pan,nod:rand(-0.2,0.4)*LIM.nod,slow:2.2},0.25);
-  look(dir*0.15,F.lyT*0.4);await wait(rand(1200,2500));
-  F.blinkUntil=performance.now()+130;await wait(rand(300,900));
-}
-async function gestureTilt(){
-  F.mood='curious';look(rand(-0.2,0.2),-0.15);
-  await moveTo({tilt:pick([-1,1])*rand(0.6,1)*LIM.tilt},0.9);
+async function gTilt(){                                          // tête penchée, l'air curieux
+  F.mood='curious';look(rand(-0.2,0.2),-0.1);
+  await moveTo({pan:here('pan'),tilt:pick([-1,1])*rand(0.6,1),nod:here('nod')},{min:0.9});
   await wait(rand(1500,3200));
-  await moveTo({tilt:0},0.9);F.mood='normal';look(0,0);
+  await moveTo({pan:here('pan'),tilt:0,nod:here('nod')},{min:0.9});
+  F.mood='normal';look(0,0);
 }
-async function gestureNod(){
-  const up=Math.random()<0.6;look(F.lxT,up?-0.8:0.8);
-  await moveTo({nod:(up?1:-1)*rand(0.5,1)*LIM.nod},0.8);
-  await wait(rand(1000,2500));
-  await moveTo({nod:0},0.8);look(F.lxT,0);
-}
-async function gestureScan(){
+async function gScan(){                                          // balaie lentement la pièce
   const dir=pick([-1,1]);look(dir*0.6,0);
-  await moveTo({pan:dir*LIM.pan*0.8,slow:0.25+0.3*E});
+  await moveTo({pan:dir*0.8,nod:here('nod')},{slow:0.25+0.3*E});
   await wait(600);look(-dir*0.6,0);
-  await moveTo({pan:-dir*LIM.pan*0.6,slow:0.25+0.3*E});look(0,0);
+  await moveTo({pan:-dir*0.6,nod:here('nod')},{slow:0.25+0.3*E});look(0,0);
 }
-async function gestureStare(){look(0,0);F.openT=1.15;await wait(rand(2500,5000));F.openT=1}
-async function gestureYes(){for(let i=0;i<2;i++){await moveTo({nod:LIM.nod*0.35},0.35);await moveTo({nod:-LIM.nod*0.15},0.35)}await moveTo({nod:0},0.4)}
+async function gStare(){look(0,0);F.openT=1.15;await wait(rand(2500,5000));F.openT=0.65+0.45*E}
+async function gDreamy(){                                        // dans la lune
+  E=Math.min(E,0.15);F.openT=0.55;look(rand(-0.4,0.4),-0.35);
+  await moveTo({pan:here('pan')+rand(-0.35,0.35),tilt:rand(-0.4,0.4),nod:here('nod')},{slow:0.18,min:2.5});
+  look(rand(-0.3,0.3),-0.25);await wait(rand(2500,5000));
+  await moveTo({pan:here('pan'),tilt:0,nod:here('nod')},{slow:0.25,min:2});
+}
+async function gHop(){                                           // hop ! quelque chose attire son attention
+  E=1;const dir=pick([-1,1]);
+  F.lx=F.lxT=dir;F.ly=F.lyT=rand(-0.2,0.2);F.openT=1.2;
+  await moveTo({pan:here('pan')+dir*rand(0.3,0.55),nod:here('nod')},{slow:2.2,min:0.25});
+  look(dir*0.15,0);await wait(rand(1200,2500));
+  F.blinkUntil=now()+130;await wait(rand(300,900));
+}
+function nextGesture(){
+  if(E<0.3)return pick([gDreamy,gDreamy,gScan,gTurn,gStare]);
+  if(E>0.75)return pick([gHop,gHop,gTurn,gTurn,gTilt]);
+  return pick([gTurn,gTurn,gTilt,gScan,gStare,gHop,gDreamy]);
+}
+
+/* ---------- Salut : tourne la tête à droite et fait un clin d'œil ---------- */
+async function greet(){
+  F.mood='normal';F.openT=1;look(0.8,0);await sleepMs(300);
+  await moveTo({pan:0.5,tilt:0,nod:0},{slow:1,min:0.8});
+  look(0.35,-0.1);await sleepMs(400);
+  F.wink=1;F.winkUntil=now()+450;await sleepMs(700);
+  await moveTo({pan:0,tilt:0,nod:0},{slow:0.8,min:0.9});look(0,0);await sleepMs(300);
+}
+
+/* ---------- Sommeil / réveil ---------- */
 async function sleepPhase(){
-  F.mood='normal';look(0,0.5);F.openT=0.3;
-  await moveTo({pan:0,tilt:0,nod:-LIM.nod*0.8},2.5);
-  F.mood='sleep';F.openT=1;
-  asleep=true;sleepReq=false;
-  const end=performance.now()+S.sleep*1000;
-  while(alive&&!wakeReq&&(!S.auto||performance.now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
+  F.mood='normal';F.openT=0.3;look(0,0.5);
+  await moveTo({pan:0,tilt:0,nod:-0.8},{min:2.5});            // tête baissée
+  F.mood='sleep';F.openT=1;asleep=true;sleepReq=false;
+  const end=now()+S.sleep*1000;
+  while(alive&&!wakeReq&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
   F.glowT=1;asleep=false;
 }
 async function wake(){
-  if(wakeReq){wakeReq=false;F.mood='normal';F.openT=1.25;look(0,-0.3);await moveTo({nod:0,slow:1.8},0.5);await wait(900);F.openT=1;look(0,0);return}
-  F.mood='normal';F.openT=0.15;look(0,0.3);await wait(600);
-  F.openT=0.6;await wait(500);F.blinkUntil=performance.now()+150;await wait(400);F.openT=1;
-  await moveTo({nod:0},1.8);look(0,0);await wait(700);
+  const startled=wakeReq;wakeReq=false;F.mood='normal';
+  if(startled){F.openT=1.25;look(0,-0.3);await moveTo({pan:0,nod:0},{slow:1.8,min:0.5});await sleepMs(700);F.openT=1;look(0,0);return}
+  F.openT=0.15;look(0,0.3);await sleepMs(600);
+  F.openT=0.6;await sleepMs(500);F.blinkUntil=now()+150;await sleepMs(400);F.openT=1;
+  await moveTo({pan:0,nod:0},{min:1.8});look(0,0);
 }
+
+/* =========================================================
+   BOUCLE DE VIE
+   ========================================================= */
 async function lifeLoop(){
   let first=true;
   while(alive){
     if(!first){await sleepPhase();if(!alive)break;await wake()}
-    else{F.mood='normal';F.openT=1;look(0,0)}                     // au démarrage, il est tout de suite éveillé
-    if(first&&alive)await greet();
     first=false;
     if(alive&&!sleepReq)await greet();
-    const until=S.auto?performance.now()+S.awake*60000*rand(0.8,1.2):Infinity;   // reste éveillé plusieurs minutes
-    for(let i=0;performance.now()<until&&alive&&!sleepReq;i++){
+    const until=S.auto?now()+S.awake*60000*rand(0.8,1.2):Infinity;
+    while(alive&&!sleepReq&&now()<until){
       if(soundReq){await reactSound();continue}
       if(voiceReq){await reactVoice();continue}
       if(followWanted()){await follow();continue}
-      drift();
-      const g=E<0.3?pick([gestureDreamy,gestureDreamy,gestureScan,gestureTurn,gestureStare])
-             :E>0.75?pick([gestureHop,gestureHop,gestureTurn,gestureYes,gestureNod,gestureTilt])
-             :pick([gestureTurn,gestureTurn,gestureTilt,gestureNod,gestureScan,gestureStare,gestureYes,gestureHop,gestureDreamy]);
-      await g();await wait(rand(300,1500));
+      drift();await nextGesture()();await wait(rand(300,1500));
     }
-    if(sleepReq){F.mood='normal';F.openT=0.4;look(0,0.4);await wait(500)}
-    await moveTo({pan:0,tilt:0,nod:0},2);
+    if(!alive)break;
+    if(sleepReq){F.openT=0.4;look(0,0.4);await sleepMs(400)}
+    await moveTo({pan:0,tilt:0,nod:0},{min:2});
   }
 }
-async function stopLife(){alive=false;asleep=false;wakeReq=sleepReq=false;await still();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot'}
-$('#life').addEventListener('click',async()=>{
-  if(alive){await stopLife();return}
-  alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();startEar();startEye();
-  $('#panel').classList.add('hide');lifeLoop();
-});
-$('#home').addEventListener('click',async()=>{alive=false;$('#life').textContent='Démarrer la vie du robot';await moveTo({pan:0,tilt:0,nod:0},1.5);F.mood='normal';look(0,0)});
+async function startLife(){
+  alive=true;$('#life').textContent='Arrêter la vie du robot';
+  $('#panel').classList.add('hide');goFullscreen();startEar();startEye();lifeLoop();
+}
+async function stopLife(){
+  alive=false;asleep=false;wakeReq=sleepReq=false;soundReq=voiceReq=null;following=false;
+  await halt();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);
+  $('#life').textContent='Démarrer la vie du robot';
+}
+$('#life').addEventListener('click',()=>alive?stopLife():startLife());
+$('#home').addEventListener('click',async()=>{await stopLife();await moveTo({pan:0,tilt:0,nod:0},{min:1.5})});
 
-/* ---------- Vue : la caméra frontale suit les visages ---------- */
-// target : position de la personne, x de -1 (gauche de l'écran) à 1 (droite), y de -1 (haut) à 1 (bas)
-let target=null,following=false,ignoreUntil=0,eyeOn=false,eyeMode='',lastMoving=0;
-function followWanted(){return S.vision&&alive&&!asleep&&!following&&!sleepReq&&target&&performance.now()-target.at<300&&performance.now()>ignoreUntil}
+/* =========================================================
+   VUE : la caméra frontale suit les visages
+   target : x de -1 (gauche de l'écran) à 1, y de -1 (haut) à 1
+   ========================================================= */
+let target=null,ignoreUntil=0,eyeOn=false,eyeMode='';
+const faceFresh=()=>!!target&&!target.motion&&now()-target.at<300;
+function followWanted(){return S.vision&&alive&&!asleep&&!following&&!sleepReq&&!!target&&now()-target.at<300&&now()>ignoreUntil}
 async function startEye(){
   if(eyeOn||!S.vision)return;eyeOn=true;
   const v=$('#cam'),es=m=>$('#eye').textContent='Caméra : '+m;
-  try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:15}},audio:false});await v.play()}
-  catch(e){es('refusée ('+e.message+')');eyeOn=false;return}
+  try{
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:15}},audio:false});
+    await v.play();
+  }catch(e){es('refusée ('+e.message+')');eyeOn=false;return}
   let det=null;
   try{
     es('chargement du détecteur de visages…');
@@ -315,210 +405,180 @@ async function startEye(){
     const fs=await mp.FilesetResolver.forVisionTasks(V+'/wasm');
     const opt=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:d},runningMode:'VIDEO',minDetectionConfidence:0.45});
     try{det=await mp.FaceDetector.createFromOptions(fs,opt('GPU'))}catch(_){det=await mp.FaceDetector.createFromOptions(fs,opt('CPU'))}
-    eyeMode='visages';es('suit les visages');
-  }catch(e){eyeMode='mouvement';es('détecteur indisponible ('+(e.message||e)+'), il se tourne vers ce qui bouge')}
-  let seen=0;
-  setInterval(()=>{if($('#panel').classList.contains('hide'))return;const ago=target?((performance.now()-target.at)/1000):null;
-    es((eyeMode==='visages'?'suit les visages':'mode mouvement')+' · '+(ago===null?'rien vu pour l’instant':ago<0.5?'JE TE VOIS':'vu il y a '+Math.round(ago)+' s'))},500);
-  const prevStyle=()=>{v.style.cssText=S.camPrev&&!$('#panel').classList.contains('hide')?'position:fixed;left:12px;bottom:12px;width:200px;height:150px;opacity:1;z-index:4;border:1px solid #fff;transform:scaleX(-1);pointer-events:none':'position:fixed;left:0;bottom:0;width:4px;height:3px;opacity:.01;pointer-events:none'};
-  setInterval(prevStyle,300);
-  // Repli sans modèle : différence entre deux images (seulement quand la tête est immobile)
-  const cv=document.createElement('canvas');cv.width=64;cv.height=48;const cx2=cv.getContext('2d',{willReadFrequently:true});let prevF=null;
+    eyeMode='visages';
+  }catch(e){eyeMode='mouvement';es('détecteur indisponible ('+(e.message||e)+')')}
+  // Repli sans modèle : ce qui bouge dans l'image, seulement quand la tête est immobile
+  const cv=document.createElement('canvas');cv.width=64;cv.height=48;
+  const cg=cv.getContext('2d',{willReadFrequently:true});let prev=null,lastMoving=0;
   const mir=()=>S.camMirror?-1:1;
   setInterval(()=>{
     if(!S.vision||v.readyState<2)return;
-    const now=performance.now();
-    if(Math.abs(vel.pan)+Math.abs(vel.nod)+Math.abs(vel.tilt)>8)lastMoving=now;
+    const t=now();
+    if(Math.abs(vel.pan)+Math.abs(vel.nod)+Math.abs(vel.tilt)>8)lastMoving=t;
     if(det){
-      let r;try{r=det.detectForVideo(v,now)}catch(_){return}
-      const d=(r.detections||[]).map(x=>x.boundingBox).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
-      if(d){const nx=(d.originX+d.width/2)/v.videoWidth,ny=(d.originY+d.height/2)/v.videoHeight;target={x:-(nx-0.5)*2*mir(),y:(ny-0.5)*2,at:now}}
+      let res;try{res=det.detectForVideo(v,t)}catch(_){return}
+      const b=(res.detections||[]).map(d=>d.boundingBox).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+      if(b){const nx=(b.originX+b.width/2)/v.videoWidth,ny=(b.originY+b.height/2)/v.videoHeight;target={x:-(nx-0.5)*2*mir(),y:(ny-0.5)*2,at:t}}
     }else{
-      cx2.drawImage(v,0,0,64,48);const px=cx2.getImageData(0,0,64,48).data,g=new Uint8Array(64*48);
-      for(let i=0;i<g.length;i++)g[i]=(px[i*4]+px[i*4+1]+px[i*4+2])/3;
-      if(prevF&&now-lastMoving>500){
-        let n=0,sx=0,sy=0;for(let i=0;i<g.length;i++)if(Math.abs(g[i]-prevF[i])>28){n++;sx+=i%64;sy+=Math.floor(i/64)}
-        if(n>g.length*0.02&&n<g.length*0.5){target={x:-(sx/n/64-0.5)*2*mir(),y:(sy/n/48-0.5)*2,at:now,motion:true}}
+      cg.drawImage(v,0,0,64,48);const px=cg.getImageData(0,0,64,48).data,gr=new Uint8Array(64*48);
+      for(let i=0;i<gr.length;i++)gr[i]=(px[i*4]+px[i*4+1]+px[i*4+2])/3;
+      if(prev&&t-lastMoving>500){
+        let n=0,sx=0,sy=0;for(let i=0;i<gr.length;i++)if(Math.abs(gr[i]-prev[i])>28){n++;sx+=i%64;sy+=Math.floor(i/64)}
+        if(n>gr.length*0.02&&n<gr.length*0.5)target={x:-(sx/n/64-0.5)*2*mir(),y:(sy/n/48-0.5)*2,at:t,motion:true};
       }
-      prevF=g;
+      prev=gr;
     }
   },90);
+  setInterval(()=>{
+    v.classList.toggle('preview',S.camPrev&&!$('#panel').classList.contains('hide'));
+    if($('#panel').classList.contains('hide'))return;
+    const ago=target?(now()-target.at)/1000:null;
+    if(eyeMode)es((eyeMode==='visages'?'suit les visages':'mode mouvement (pas de détecteur)')+' · '+(ago===null?'rien vu pour l’instant':ago<0.5?'JE TE VOIS':'vu il y a '+Math.round(ago)+' s'));
+  },400);
 }
-function faceFresh(){return target&&!target.motion&&performance.now()-target.at<300}
-// Au réveil : il cherche quelqu'un du regard, et s'il trouve, il le salue (tête penchée + clin d'œil)
-// Salut : il tourne la tête vers la droite et fait un clin d'œil, puis revient
-async function greet(){
-  look(0.8,0);await wait(300);
-  await moveTo({pan:LIM.pan*0.5,nod:0,tilt:0,slow:1},0.8);
-  look(0.35,-0.1);await wait(400);
-  F.wink=1;F.winkUntil=performance.now()+450;await wait(700);
-  await moveTo({pan:0,slow:0.8},0.9);look(0,0);await wait(400);
-}
-// Cherche un visage du regard (d'abord du côté indiqué), renvoie true s'il en trouve un
+// Cherche un visage du regard, d'abord du côté indiqué. Renvoie true s'il en trouve un.
 async function seekFace(pref){
-  ignoreUntil=0;await wait(500);if(faceFresh())return true;
+  ignoreUntil=0;await sleepMs(500);if(faceFresh())return true;
   const first=pref?Math.sign(pref):pick([-1,1]);
   for(const side of[first,-first]){
     if(!alive||sleepReq)return false;
     look(side*0.7,0);
-    if(await moveTo({pan:side*LIM.pan*0.75,nod:0,slow:0.5,seek:true})==='found')return true;
-    await wait(400);if(faceFresh())return true;
+    if(await moveTo({pan:side*0.75,nod:0},{slow:0.5,seek:true})==='found')return true;
+    await sleepMs(400);if(faceFresh())return true;
   }
   look(0,0);return false;
 }
-async function seekHello(){
-  ignoreUntil=0;const a=S.amp/100;let found=false;
-  for(const side of pick([[-1,1],[1,-1]])){
-    if(!alive||sleepReq)return;
-    if(faceFresh()){found=true;break}
-    look(side*0.7,0);
-    if(await moveTo({pan:side*LIM.pan*0.75,nod:0,slow:0.45,seek:true})==='found'){found=true;break}
-    await wait(500);if(faceFresh()){found=true;break}
-  }
-  if(!found){look(0,0);await moveTo({pan:0,slow:0.6});return}
-  // Bonjour ! : se tourne vers la personne, yeux rieurs, petit hochement et tête penchée
-  for(let k=0;k<12&&faceFresh();k++){const t=target;look(t.x*0.6,t.y*0.6);vel.pan=t.x*Math.min(500,S.speed);vel.nod=-t.y*Math.min(350,S.speed*0.7);await new Promise(r=>setTimeout(r,50));for(const ax in vel)pos[ax]+=vel[ax]*0.05}
-  vel={pan:0,tilt:0,nod:0};
-  // Salut : il penche la tête à droite et fait un clin d'œil
-  await moveTo({tilt:LIM.tilt*0.6,slow:1.2},0.5);
-  await wait(250);F.winkUntil=performance.now()+650;await wait(1100);
-  await moveTo({tilt:0,slow:1},0.6);
-  if(faceFresh()){ignoreUntil=0;await follow()}
-}
+// Suit la personne quelques secondes, puis se désintéresse
 async function follow(){
-  following=true;moveId++;
-  const a=S.amp/100,sleep50=()=>new Promise(r=>setTimeout(r,50));
-  if(target.motion){                                // mode mouvement : un coup d'œil vers ce qui a bougé
-    const t=target;look(t.x*0.9,t.y*0.7);await sleep50();following=false;
-    await moveTo({pan:pos.pan/a+t.x*LIM.pan*0.45,nod:pos.nod/a-t.y*LIM.nod*0.5,slow:1.4},0.4);
-    look(t.x*0.2,t.y*0.2);await wait(rand(1500,3000));ignoreUntil=performance.now()+1500;return;
+  if(target&&target.motion){                       // mode mouvement : un coup d'œil vers ce qui a bougé
+    const t=target;ignoreUntil=now()+2500;look(t.x*0.9,t.y*0.7);
+    await moveTo({pan:here('pan')+t.x*0.45,nod:clamp(here('nod')-t.y*0.4,-1,1)},{slow:1.4,min:0.4});
+    look(t.x*0.2,t.y*0.2);await wait(rand(1500,3000));return;
   }
-  F.mood='normal';F.openT=1.15;E=Math.max(E,0.6);
-  let end=performance.now()+rand(5000,14000),lost=0;
-  while(alive&&!sleepReq&&performance.now()<end){
-    const now=performance.now(),t=target;
-    if(now-lastVoice<800)end=Math.max(end,now+3000);   // tant que tu lui parles, il reste sur toi
-    if(!t||now-t.at>400){if(!lost)lost=now;if(now-lost>1500)break;vel.pan*=0.6;vel.nod*=0.6}
+  following=true;moveId++;F.mood='normal';F.openT=1.15;E=Math.max(E,0.6);
+  let end=now()+rand(5000,14000),lost=0;
+  while(alive&&!sleepReq&&now()<end){
+    const t=target,tn=now();
+    if(tn-lastVoice<800)end=Math.max(end,tn+3000);           // tant que tu parles, il reste sur toi
+    if(!t||tn-t.at>400){if(!lost)lost=tn;if(tn-lost>1500)break;vel.pan*=0.6;vel.nod*=0.6}
     else{
       lost=0;
       const ex=Math.abs(t.x)<0.08?0:t.x,ey=Math.abs(t.y)<0.12?0:t.y,vm=Math.min(600,S.speed*1.3);
       let vp=ex*vm,vn=-ey*vm*0.7;
-      if((pos.pan>=LIM.pan*a&&vp>0)||(pos.pan<=-LIM.pan*a&&vp<0))vp=0;
-      if((pos.nod>=LIM.nod*a&&vn>0)||(pos.nod<=-LIM.nod*a&&vn<0))vn=0;
+      if((pos.pan>=lim('pan')&&vp>0)||(pos.pan<=-lim('pan')&&vp<0))vp=0;
+      if((pos.nod>=lim('nod')&&vn>0)||(pos.nod<=-lim('nod')&&vn<0))vn=0;
       vel.pan+=(vp-vel.pan)*0.35;vel.nod+=(vn-vel.nod)*0.35;vel.tilt=0;
       look(t.x*0.6,t.y*0.6);
     }
-    await sleep50();for(const ax in vel)pos[ax]+=vel[ax]*0.05;
+    await sleepMs(50);integrate(0.05);
   }
-  vel={pan:0,tilt:0,nod:0};following=false;
-  ignoreUntil=performance.now()+rand(6000,12000);       // il se désintéresse un moment
+  zero();following=false;ignoreUntil=now()+rand(6000,12000);
   if(!alive||sleepReq)return;
-  F.openT=1;F.blinkUntil=performance.now()+140;await wait(300);
+  F.openT=1;F.blinkUntil=now()+140;await sleepMs(300);
   const dir=pick([-1,1]);look(dir*0.8,0.2);
-  await moveTo({pan:pos.pan/a+dir*rand(0.3,0.6)*LIM.pan,nod:0,slow:0.6});look(0,0);
+  await moveTo({pan:clamp(here('pan')+dir*rand(0.3,0.6),-1,1),nod:0},{slow:0.6});look(0,0);
 }
 
-/* ---------- Oreille : détection des claquements de mains ---------- */
-let earOn=false,claps=0,clapTimer=null,lastClap=0,cooldown=0;
-$('#clap2').checked=S.clapN===2;$('#clap2').addEventListener('change',()=>{S.clapN=$('#clap2').checked?2:1;save()});
+/* =========================================================
+   OREILLE : claquements, bruits forts et voix
+   ========================================================= */
+let earOn=false,claps=0,clapTimer=null,cooldown=0,lastVoice=0;
 async function startEar(){
-  if(earOn||!S.clap)return;
+  if(earOn||!(S.clap||S.voice))return;
   try{
     const ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}}});
     const ac=new AudioContext();await ac.resume();
-    const src=ac.createMediaStreamSource(ms),sp2=ac.createChannelSplitter(2);src.connect(sp2);
-    const aL=ac.createAnalyser(),aR=ac.createAnalyser();aL.fftSize=aR.fftSize=1024;sp2.connect(aL,0);sp2.connect(aR,1);
-    const L=new Float32Array(1024),R=new Float32Array(1024);let floor=0.01,prev=0,stereo=null;earOn=true;
-    const nch=ms.getAudioTracks()[0].getSettings().channelCount||1;
+    const split=ac.createChannelSplitter(2);ac.createMediaStreamSource(ms).connect(split);
+    const aL=ac.createAnalyser(),aR=ac.createAnalyser();aL.fftSize=aR.fftSize=1024;split.connect(aL,0);split.connect(aR,1);
+    const L=new Float32Array(1024),R=new Float32Array(1024),fb=new Float32Array(aL.frequencyBinCount);
+    const hz=ac.sampleRate/aL.fftSize,b0=Math.round(300/hz),b1=Math.round(3400/hz);
     const maxLag=Math.ceil(ac.sampleRate*0.0006);
-    const fb=new Float32Array(aL.frequencyBinCount),hz=ac.sampleRate/aL.fftSize,b0=Math.round(300/hz),b1=Math.round(3400/hz);
-    let pend=null,vRun=0,vGap=0,vDirs=[],lastVoiceReact=0;                 // ~20 cm entre les micros, avec de la marge
+    const nch=ms.getAudioTracks()[0].getSettings().channelCount||1;
+    let floor=0.01,prevRms=0,stereo=null,cand=null,lastHit=0,vRun=0,vGap=0,vDirs=[],lastVoiceReact=0;
+    earOn=true;$('#ear').textContent='Micro : à l’écoute';
+    // Direction : décalage entre les deux micros (seulement si le micro est vraiment stéréo)
+    const dirOf=()=>{let best=-1e9,lag=0;for(let l=-maxLag;l<=maxLag;l++){let s=0;for(let i=maxLag;i<1024-maxLag;i+=2)s+=L[i]*R[i+l];if(s>best){best=s;lag=l}}
+      return clamp(-lag/maxLag*1.4,-1,1)*(S.soundMirror?-1:1)};
     setInterval(()=>{
       aL.getFloatTimeDomainData(L);aR.getFloatTimeDomainData(R);
       let pk=0,sum=0,diff=0;for(let i=0;i<1024;i++){const a=Math.abs(L[i]);if(a>pk)pk=a;sum+=L[i]*L[i];diff+=Math.abs(L[i]-R[i])}
-      if(stereo===null&&sum>0.01){stereo=nch>1&&diff>1e-3*1024;$('#ear').textContent='Micro : à l’écoute ('+(stereo?'stéréo, il sait d’où vient le son':'mono, pas de direction')+')'}
-      const rms=Math.sqrt(sum/1024),now=performance.now();
-      const k=1.6-S.clapSens/100*1.3;
-      const lagOf=()=>{let best=-1e9,lag=0;for(let l=-maxLag;l<=maxLag;l++){let c=0;for(let i=maxLag;i<1024-maxLag;i+=2)c+=L[i]*R[i+l];if(c>best){best=c;lag=l}}return Math.max(-1,Math.min(1,-lag/maxLag*1.4))*(S.soundMirror?-1:1)};
-      // Claquement : montée brutale, puis le son retombe en moins de 120 ms
-      if(pend){
-        if(rms<pend.rms*0.35){onClap(pend.at,pend.dx);pend=null}
-        else if(now-pend.at>120)pend=null;                       // ça dure : ce n'est pas un claquement (voix, musique…)
+      if(stereo===null&&sum>0.01){stereo=nch>1&&diff>1;$('#ear').textContent='Micro : à l’écoute ('+(stereo?'stéréo, il sait d’où vient le son':'mono, pas de direction')+')'}
+      const rms=Math.sqrt(sum/1024),t=now(),k=1.6-S.clapSens/100*1.3;
+      // Claquement / bruit fort : montée brutale puis retombée en moins de 120 ms
+      if(cand){
+        if(rms<cand.rms*0.35){onHit(cand.at,cand.dx);cand=null}
+        else if(t-cand.at>120)cand=null;
       }
-      if(!pend&&S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prev*2.2&&now-lastClap>140){lastClap=now;pend={rms,at:now,dx:stereo?lagOf():null}}
-      // Voix : énergie soutenue surtout entre 300 et 3400 Hz
+      if(!cand&&S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prevRms*2.2&&t-lastHit>140){lastHit=t;cand={rms,at:t,dx:stereo?dirOf():null}}
+      // Voix : son qui dure, surtout entre 300 et 3400 Hz
       aL.getFloatFrequencyData(fb);
       let band=0,tot=0;for(let i=1;i<fb.length;i++){const e=10**(fb[i]/10);tot+=e;if(i>=b0&&i<=b1)band+=e}
-      const voiced=S.voice&&rms>floor*3.5*k&&band/tot>0.55;
-      if(voiced){vRun++;vGap=0;if(stereo&&vRun%3===0)vDirs.push(lagOf())}else if(++vGap>4){vRun=0;vDirs=[]}
-      if(voiced)lastVoice=now;
-      if(vRun>=13&&now-lastVoiceReact>6000&&alive&&!asleep&&!following&&!soundReq){
-        lastVoiceReact=now;voiceReq={x:vDirs.length?vDirs.reduce((a,b)=>a+b,0)/vDirs.length:null};vRun=0;vDirs=[];
+      const voiced=S.voice&&rms>floor*3.5*k&&tot>0&&band/tot>0.55;
+      if(voiced){vRun++;vGap=0;lastVoice=t;if(stereo&&vRun%3===0)vDirs.push(dirOf())}
+      else if(++vGap>4){vRun=0;vDirs=[]}
+      if(vRun>=13&&t-lastVoiceReact>6000&&alive&&!asleep&&!following&&!soundReq){
+        lastVoiceReact=t;voiceReq={x:vDirs.length?vDirs.reduce((a,b)=>a+b,0)/vDirs.length:null};vRun=0;vDirs=[];
       }
-      if(!voiced&&!pend)floor=floor*0.995+Math.min(rms,floor*3)*0.005;
-      prev=rms;
+      if(!voiced&&!cand)floor=floor*0.995+Math.min(rms,floor*3)*0.005;   // bruit de fond
+      prevRms=rms;
     },20);
-    if(!$('#ear').textContent.includes('('))$('#ear').textContent='Micro : à l’écoute';
   }catch(e){$('#ear').textContent='Micro refusé : '+e.message}
 }
-// Éveillé : 1 bruit fort = il se tourne vers le son ; 2 claquements rapprochés = il se rendort.
-// Endormi : 1 ou 2 claquements (selon le réglage) = il se réveille.
-let soundReq=null,voiceReq=null,lastVoice=0;
-// Quelqu'un lui parle : il te cherche du regard (vers la voix si le micro est stéréo) puis te suit
-async function reactVoice(){
-  const r=voiceReq;voiceReq=null;if(!r)return;
-  const a=S.amp/100;F.openT=1.15;E=Math.max(E,0.6);
-  if(faceFresh()){ignoreUntil=0;await follow();F.openT=1;return}
-  if(r.x!==null){look(Math.sign(r.x)*0.8,0);await moveTo({pan:pos.pan/a+r.x*LIM.pan*0.6,slow:1.4},0.4)}
-  if(S.vision&&await seekFace(r.x)){await follow()}
-  F.openT=1;
-}
-function onClap(now,dx){
-  if(!alive||now<cooldown)return;
-  claps++;F.blinkUntil=performance.now()+90;
-  clearTimeout(clapTimer);
+// Endormi : 1 claquement (ou 2 si coché) le réveille.
+// Éveillé : 1 bruit = il se tourne vers lui ; 2 claquements rapprochés = il se rendort.
+function onHit(t,dx){
+  if(!alive||t<cooldown)return;
+  claps++;F.blinkUntil=now()+90;clearTimeout(clapTimer);
   if(!asleep){
-    if(claps===1){soundReq={x:dx,at:now}}
-    else{claps=0;soundReq=null;cooldown=now+2500;sleepReq=true;moveId++;return}
+    if(claps===1)soundReq={x:dx};
+    else{claps=0;soundReq=null;cooldown=t+2500;sleepReq=true;moveId++;return}
   }
   clapTimer=setTimeout(()=>{
     const n=claps;claps=0;
-    if(!asleep)return;
-    if(S.clapN===2?n!==2:n>2)return;
-    cooldown=performance.now()+2500;wakeReq=true;
+    if(!asleep||(S.clap2?n!==2:n>2))return;
+    cooldown=now()+2500;wakeReq=true;
   },650);
 }
 async function reactSound(){
   const r=soundReq;soundReq=null;if(!r)return;
-  const a=S.amp/100,dir=r.x===null?pick([-1,1])*rand(0.4,0.8):r.x;
+  const dir=r.x===null?pick([-1,1])*rand(0.4,0.8):r.x;
   E=1;F.openT=1.25;F.lx=F.lxT=Math.sign(dir)||1;F.lyT=-0.1;
-  await moveTo({pan:pos.pan/a+dir*LIM.pan*0.6,slow:2.2},0.3);
-  look(Math.sign(dir)*0.2,0);ignoreUntil=0;                   // la caméra peut accrocher quelqu'un par là
+  await moveTo({pan:clamp(here('pan')+dir*0.6,-1,1),nod:here('nod')},{slow:2.2,min:0.3});
+  look(Math.sign(dir)*0.2,0);ignoreUntil=0;
   await wait(rand(1200,2200));F.openT=1;
 }
+async function reactVoice(){
+  const r=voiceReq;voiceReq=null;if(!r)return;
+  F.openT=1.15;E=Math.max(E,0.6);
+  if(faceFresh()){ignoreUntil=0;await follow();F.openT=1;return}
+  if(r.x!==null){look(Math.sign(r.x)*0.8,0);await moveTo({pan:clamp(here('pan')+r.x*0.6,-1,1),nod:here('nod')},{slow:1.4,min:0.4})}
+  if(S.vision&&await seekFace(r.x))await follow();
+  F.openT=1;
+}
 
-/* ---------- Écran ---------- */
-async function keepAwake(){
+/* =========================================================
+   ÉCRAN : plein écran, paysage, pas de veille, gestes
+   ========================================================= */
+function lockOrientation(){try{screen.orientation.lock(S.flip?'landscape-secondary':'landscape-primary').catch(()=>{})}catch(_){}}
+async function goFullscreen(){
   try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen({navigationUI:'hide'})}catch(_){}
-  try{await screen.orientation.lock('landscape')}catch(_){}
+  lockOrientation();
   try{await navigator.wakeLock.request('screen')}catch(_){}
 }
-// N'importe quel toucher remet le plein écran et le paysage (le navigateur exige un geste)
-addEventListener('pointerdown',()=>{if(!document.fullscreenElement)keepAwake()},{capture:true});
-document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)try{screen.orientation.lock('landscape').catch(()=>{})}catch(_){}});
-// Lancé comme appli installée : déjà en plein écran, on verrouille le paysage
-if(matchMedia('(display-mode: fullscreen)').matches)try{screen.orientation.lock('landscape').catch(()=>{})}catch(_){}
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)try{navigator.wakeLock.request('screen')}catch(_){}});
-$('#corner').addEventListener('click',()=>$('#panel').classList.remove('hide'));
-// Double tap n'importe où sur le visage : stop le robot et retour au panneau de contrôle
-let lastTap=0,lastX=0,lastY=0;
+addEventListener('pointerdown',()=>{if(!document.fullscreenElement)goFullscreen()},{capture:true});
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)lockOrientation()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)try{navigator.wakeLock.request('screen').catch(()=>{})}catch(_){}});
+if(matchMedia('(display-mode: fullscreen)').matches)lockOrientation();
+// Deux touchers rapides sur le visage : stop et retour au panneau
+let lastTap=0,tapX=0,tapY=0;
 c.addEventListener('pointerdown',e=>{
-  const now=performance.now();
-  if(now-lastTap<350&&Math.hypot(e.clientX-lastX,e.clientY-lastY)<60){lastTap=0;stopLife();$('#panel').classList.remove('hide');return}
-  lastTap=now;lastX=e.clientX;lastY=e.clientY;
+  const t=now();
+  if(t-lastTap<350&&Math.hypot(e.clientX-tapX,e.clientY-tapY)<60){lastTap=0;stopLife();$('#panel').classList.remove('hide');return}
+  lastTap=t;tapX=e.clientX;tapY=e.clientY;
 });
+$('#corner').addEventListener('click',()=>$('#panel').classList.remove('hide'));
 $('#close').addEventListener('click',()=>$('#panel').classList.add('hide'));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 </body>
