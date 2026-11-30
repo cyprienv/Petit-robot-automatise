@@ -35,7 +35,7 @@ input[type=range]{width:100%}
   <button id="home">Revenir au centre</button>
   <div id="st">Pas connecté · le visage tourne quand même, pour tester</div>
 
-  <label>Vitesse max <b id="vSpeed"></b></label><input id="speed" type="range" min="80" max="600" step="10">
+  <label>Vitesse de base <b id="vSpeed"></b></label><input id="speed" type="range" min="80" max="600" step="10">
   <label>Amplitude des gestes <b id="vAmp"></b></label><input id="amp" type="range" min="20" max="150" step="5">
   <label>Durée du sommeil (s) <b id="vSleep"></b></label><input id="sleep" type="range" min="5" max="120" step="5">
   <label>Luminosité <b id="vBright"></b></label><input id="bright" type="range" min="20" max="100" step="5">
@@ -45,6 +45,11 @@ input[type=range]{width:100%}
   <div class="chk"><input type="checkbox" id="invPan"><span>Inverser tourner</span></div>
   <div class="chk"><input type="checkbox" id="invTilt"><span>Inverser pencher</span></div>
   <div class="chk"><input type="checkbox" id="invNod"><span>Inverser hocher</span></div>
+  <div class="chk"><input type="checkbox" id="clap"><span>Réagir aux claquements de mains</span></div>
+  <div class="chk"><input type="checkbox" id="clap2"><span>Exiger 2 claquements (sinon 1 ou 2)</span></div>
+  <label>Sensibilité du micro <b id="vClapSens"></b></label><input id="clapSens" type="range" min="10" max="100" step="5">
+  <div class="chk"><input type="checkbox" id="auto"><span>Se réveille et se rendort aussi tout seul</span></div>
+  <div id="ear" style="font-size:12px;color:#666;margin-top:6px">Micro : pas encore démarré</div>
   <button id="close">Fermer le panneau</button>
 </div>
 <script>
@@ -52,14 +57,15 @@ input[type=range]{width:100%}
 const $=s=>document.querySelector(s);
 const c=$('#c'),x=c.getContext('2d');
 const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let asleep=false,wakeReq=false,sleepReq=false;
+const wait=ms=>new Promise(r=>{const t0=performance.now(),id=setInterval(()=>{if(performance.now()-t0>=ms||(ms>200&&(asleep?wakeReq:sleepReq))){clearInterval(id);r()}},30)});
 
 /* ---------- Réglages (gardés sur le téléphone) ---------- */
-const DEF={speed:300,amp:100,sleep:25,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false};
+const DEF={speed:300,amp:100,sleep:25,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false,clap:true,clapN:1,clapSens:50,auto:true};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('robot')||'{}')}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot',JSON.stringify(S))}catch(_){}};
-for(const k of['speed','amp','sleep','bright','line']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
-for(const k of['lineV','lineShow','invPan','invTilt','invNod']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
+for(const k of['speed','amp','sleep','bright','line','clapSens']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
+for(const k of['lineV','lineShow','invPan','invTilt','invNod','clap','auto']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
 
 /* ---------- Protocole DJI (décodé depuis la capture) ---------- */
 function crc8(d){let c=0x77;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8C:c>>1}return c}
@@ -115,7 +121,7 @@ const pos={pan:0,tilt:0,nod:0};   // en "unités·s" (vitesse × secondes)
 const LIM={pan:900,tilt:300,nod:260};
 let vel={pan:0,tilt:0,nod:0},moveId=0;
 function sendVel(){
-  const sP=S.invPan?-1:1,sT=S.invTilt?-1:1,sN=S.invNod?-1:1;
+  const sP=S.invPan?1:-1,sT=S.invTilt?-1:1,sN=S.invNod?-1:1;
   send(joy(vel.tilt*sT,vel.nod*sN,vel.pan*sP));
 }
 setInterval(()=>{if(tx)sendVel()},100);
@@ -128,10 +134,11 @@ async function moveTo(t,minDur=0.6){
     d[ax]=goal-pos[ax];
   }
   const big=Math.max(Math.abs(d.pan),Math.abs(d.tilt),Math.abs(d.nod));
-  const T=Math.max(minDur,big*Math.PI/(2*S.speed*(t.slow||1)));
+  const vmax=Math.min(640,S.speed*(t.slow||sp()));
+  const T=Math.max(minDur*(t.slow>1.3?0.4:1),big*Math.PI/(2*vmax));
   const t0=performance.now();
   while(true){
-    if(id!==moveId)return;
+    if(id!==moveId){vel={pan:0,tilt:0,nod:0};return}
     const el=(performance.now()-t0)/1000;if(el>=T)break;
     const k=Math.PI/(2*T)*Math.sin(Math.PI*el/T);
     vel={pan:d.pan*k,tilt:d.tilt*k,nod:d.nod*k};
@@ -155,7 +162,7 @@ function eyeAt(px,py,ex,ey,ew,eh,mood,side){
   return dx**4+dy**4<=1;
 }
 function render(now){
-  const e=0.12;
+  const e=0.06+0.3*E;
   F.lx+=(F.lxT-F.lx)*e;F.ly+=(F.lyT-F.ly)*e;F.glow+=(F.glowT-F.glow)*0.05;
   const blink=now<F.blinkUntil;F.open+=((blink?0.06:F.openT)-F.open)*(blink?0.5:0.15);
   x.fillStyle='#000';x.fillRect(0,0,W,H);
@@ -181,13 +188,36 @@ requestAnimationFrame(render);
 
 /* ---------- Comportements ---------- */
 let alive=false;
+/* Énergie : 0 = dans la lune (lent, paupières lourdes), 1 = alerte (rapide, yeux grands ouverts) */
+let E=0.4;
+const sp=()=>0.35+1.4*E;            // multiplicateur de vitesse selon l'humeur
+function drift(){
+  if(Math.random()<0.12)E=rand(0.85,1);            // sursaut soudain
+  else E=Math.max(0,Math.min(1,E+rand(-0.3,0.25)+(0.35-E)*0.25));
+  if(F.mood!=='sleep'&&F.mood!=='curious')F.openT=0.65+0.45*E;  // paupières lourdes quand il rêvasse
+}
 const look=(lx,ly=0)=>{F.lxT=lx;F.lyT=ly};
 async function gestureTurn(){
   const dir=pick([-1,1]),amt=rand(0.35,1)*LIM.pan*dir;
   look(dir*0.9,rand(-0.2,0.2));await wait(rand(250,450));            // les yeux partent en premier
-  const m=moveTo({pan:amt,nod:rand(-0.3,0.3)*LIM.nod});
+  const m=moveTo({pan:amt,nod:rand(-0.3,0.3)*LIM.nod,slow:sp()});
   await wait(400);look(dir*0.3,F.lyT*0.5);await m;look(rand(-0.15,0.15),rand(-0.1,0.1));
-  await wait(rand(1200,3500));
+  await wait(rand(1200,3500)*(1.4-E));
+}
+// Dans la lune : paupières mi-closes, la tête dérive très lentement, le regard flotte
+async function gestureDreamy(){
+  E=Math.min(E,0.15);F.openT=0.55;look(rand(-0.4,0.4),-0.35);
+  await moveTo({pan:pos.pan/(S.amp/100)+rand(-0.35,0.35)*LIM.pan,nod:rand(0.1,0.5)*LIM.nod,tilt:rand(-0.4,0.4)*LIM.tilt,slow:0.18},2.5);
+  look(rand(-0.3,0.3),-0.25);await wait(rand(2500,5000));
+  await moveTo({tilt:0,slow:0.25},2);
+}
+// Hop ! Quelque chose attire son attention : les yeux sautent, la tête suit d'un coup, puis il se fige
+async function gestureHop(){
+  E=1;const dir=pick([-1,1]);
+  F.lx=F.lxT=dir;F.ly=F.lyT=rand(-0.3,0.2);F.openT=1.2;
+  await moveTo({pan:pos.pan/(S.amp/100)+dir*rand(0.3,0.55)*LIM.pan,nod:rand(-0.2,0.4)*LIM.nod,slow:2.2},0.25);
+  look(dir*0.15,F.lyT*0.4);await wait(rand(1200,2500));
+  F.blinkUntil=performance.now()+130;await wait(rand(300,900));
 }
 async function gestureTilt(){
   F.mood='curious';look(rand(-0.2,0.2),-0.15);
@@ -203,9 +233,9 @@ async function gestureNod(){
 }
 async function gestureScan(){
   const dir=pick([-1,1]);look(dir*0.6,0);
-  await moveTo({pan:dir*LIM.pan*0.8,slow:0.35});
+  await moveTo({pan:dir*LIM.pan*0.8,slow:0.25+0.3*E});
   await wait(600);look(-dir*0.6,0);
-  await moveTo({pan:-dir*LIM.pan*0.6,slow:0.35});look(0,0);
+  await moveTo({pan:-dir*LIM.pan*0.6,slow:0.25+0.3*E});look(0,0);
 }
 async function gestureStare(){look(0,0);F.openT=1.15;await wait(rand(2500,5000));F.openT=1}
 async function gestureYes(){for(let i=0;i<2;i++){await moveTo({nod:LIM.nod*0.35},0.35);await moveTo({nod:-LIM.nod*0.15},0.35)}await moveTo({nod:0},0.4)}
@@ -213,11 +243,13 @@ async function sleepPhase(){
   F.mood='normal';look(0,0.5);F.openT=0.3;
   await moveTo({pan:0,tilt:0,nod:-LIM.nod*0.8},2.5);
   F.mood='sleep';F.openT=1;
+  asleep=true;sleepReq=false;
   const end=performance.now()+S.sleep*1000;
-  while(alive&&performance.now()<end){F.glowT=0.35;await wait(2200);F.glowT=0.7;await wait(2200)}
-  F.glowT=1;
+  while(alive&&!wakeReq&&(!S.auto||performance.now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
+  F.glowT=1;asleep=false;
 }
 async function wake(){
+  if(wakeReq){wakeReq=false;F.mood='normal';F.openT=1.25;look(0,-0.3);await moveTo({nod:0,slow:1.8},0.5);await wait(900);F.openT=1;look(0,0);return}
   F.mood='normal';F.openT=0.15;look(0,0.3);await wait(600);
   F.openT=0.6;await wait(500);F.blinkUntil=performance.now()+150;await wait(400);F.openT=1;
   await moveTo({nod:0},1.8);look(0,0);await wait(700);
@@ -226,21 +258,59 @@ async function lifeLoop(){
   while(alive){
     await sleepPhase();if(!alive)break;
     await wake();
-    const n=Math.round(rand(5,10));
-    for(let i=0;i<n&&alive;i++){
-      const g=pick([gestureTurn,gestureTurn,gestureTurn,gestureTilt,gestureNod,gestureScan,gestureStare,gestureYes]);
+    const n=S.auto?Math.round(rand(5,10)):Infinity;
+    for(let i=0;i<n&&alive&&!sleepReq;i++){
+      drift();
+      const g=E<0.3?pick([gestureDreamy,gestureDreamy,gestureScan,gestureTurn,gestureStare])
+             :E>0.75?pick([gestureHop,gestureHop,gestureTurn,gestureYes,gestureNod,gestureTilt])
+             :pick([gestureTurn,gestureTurn,gestureTilt,gestureNod,gestureScan,gestureStare,gestureYes,gestureHop,gestureDreamy]);
       await g();await wait(rand(300,1500));
     }
+    if(sleepReq){F.mood='normal';F.openT=0.4;look(0,0.4);await wait(500)}
     await moveTo({pan:0,tilt:0,nod:0},2);
   }
 }
-async function stopLife(){alive=false;await still();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot'}
+async function stopLife(){alive=false;asleep=false;wakeReq=sleepReq=false;await still();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot'}
 $('#life').addEventListener('click',async()=>{
   if(alive){await stopLife();return}
-  alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();
+  alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();startEar();
   $('#panel').classList.add('hide');lifeLoop();
 });
 $('#home').addEventListener('click',async()=>{alive=false;$('#life').textContent='Démarrer la vie du robot';await moveTo({pan:0,tilt:0,nod:0},1.5);F.mood='normal';look(0,0)});
+
+/* ---------- Oreille : détection des claquements de mains ---------- */
+let earOn=false,claps=0,clapTimer=null,lastClap=0,cooldown=0;
+$('#clap2').checked=S.clapN===2;$('#clap2').addEventListener('change',()=>{S.clapN=$('#clap2').checked?2:1;save()});
+async function startEar(){
+  if(earOn||!S.clap)return;
+  try{
+    const ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    const ac=new AudioContext();await ac.resume();
+    const an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(ms).connect(an);
+    const buf=new Float32Array(an.fftSize);let floor=0.01,prev=0;earOn=true;$('#ear').textContent='Micro : à l’écoute';
+    setInterval(()=>{
+      an.getFloatTimeDomainData(buf);
+      let pk=0,sum=0;for(const v of buf){const a=Math.abs(v);if(a>pk)pk=a;sum+=v*v}
+      const rms=Math.sqrt(sum/buf.length),now=performance.now();
+      const k=1.6-S.clapSens/100*1.3;               // plus la sensibilité est haute, plus le seuil est bas
+      const isClap=S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prev*2.2&&now-lastClap>140;
+      if(isClap){lastClap=now;onClap(now)}
+      else floor=floor*0.995+Math.min(rms,floor*3)*0.005;   // bruit de fond, qui s'adapte doucement
+      prev=rms;
+    },20);
+  }catch(e){$('#ear').textContent='Micro refusé : '+e.message}
+}
+function onClap(now){
+  if(!alive||now<cooldown)return;
+  claps++;F.blinkUntil=performance.now()+90;               // petit clignement : « j'ai entendu »
+  clearTimeout(clapTimer);
+  clapTimer=setTimeout(()=>{
+    const n=claps;claps=0;
+    if(S.clapN===2?n!==2:n>2)return;
+    cooldown=performance.now()+2500;
+    if(asleep)wakeReq=true;else{sleepReq=true;moveId++}
+  },650);
+}
 
 /* ---------- Écran ---------- */
 async function keepAwake(){
