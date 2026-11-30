@@ -3,152 +3,246 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Petit robot – test Ronin v3</title>
+<title>Petit robot automatisé</title>
 <style>
-:root{--bg:#000;--ink:#fff;--dim:#888;--line:#333}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:20px;max-width:520px;margin-inline:auto;-webkit-user-select:none;user-select:none;touch-action:manipulation}
-h1{font-size:22px;margin:0 0 4px}
-p{color:var(--dim);margin:0 0 16px;font-size:14px}
-button{font:600 16px system-ui;color:var(--ink);background:#111;border:1px solid var(--line);border-radius:12px;min-height:56px;padding:0 16px}
-button:active,button.on{background:var(--ink);color:#000}
-button:disabled{opacity:.35}
-#connect{width:100%;background:var(--ink);color:#000;margin-bottom:12px}
-#status{font-size:14px;margin-bottom:16px;color:var(--dim)}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
-.pad button{min-height:80px;font-size:26px}
-label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
+html,body{margin:0;height:100%;background:#000;color:#fff;overflow:hidden;font:15px/1.4 system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#corner{position:fixed;top:0;right:0;width:70px;height:70px;z-index:2}
+#panel{position:fixed;inset:auto 12px 12px auto;top:12px;width:min(360px,calc(100vw - 24px));overflow:auto;background:#0d0d0d;border:1px solid #333;border-radius:14px;padding:16px;z-index:3}
+#panel.hide{display:none}
+#panel h2{margin:0 0 4px;font-size:17px}
+#panel p{margin:0 0 12px;color:#888;font-size:13px}
+button{font:600 15px system-ui;color:#fff;background:#1a1a1a;border:1px solid #333;border-radius:10px;min-height:46px;padding:0 14px;width:100%;margin-top:8px}
+button.main{background:#fff;color:#000}
+label{display:flex;justify-content:space-between;font-size:13px;color:#aaa;margin-top:12px}
 input[type=range]{width:100%}
-.row{display:flex;gap:8px;margin-top:12px}.row button{flex:1}
-#log{margin-top:16px;font:12px/1.4 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;max-height:180px;overflow:auto;border-top:1px solid var(--line);padding-top:8px}
+.chk{display:flex;gap:8px;align-items:center;color:#ccc;font-size:14px;margin-top:8px}
+.chk input{width:20px;height:20px}
+#st{font-size:13px;color:#888;margin-top:10px;min-height:1.4em}
 </style>
 </head>
 <body>
-<h1>Petit robot · test Ronin‑S <small>v3</small></h1>
-<p>Ferme l'app DJI Ronin avant (le Ronin n'accepte qu'une connexion à la fois). Garde une main près du Ronin.</p>
-<button id="connect">Connecter le Ronin</button>
-<div id="status">Pas connecté</div>
+<canvas id="c"></canvas>
+<div id="corner" title="Réglages"></div>
+<div id="panel">
+  <h2>Petit robot automatisé</h2>
+  <p>Ferme l'app DJI Ronin avant de connecter. Touche le coin en haut à droite pour rouvrir ce panneau.</p>
+  <button id="bt" class="main">Connecter le Ronin</button>
+  <button id="life">Démarrer la vie du robot</button>
+  <button id="home">Revenir au centre</button>
+  <div id="st">Pas connecté · le visage tourne quand même, pour tester</div>
 
-<div class="pad">
-  <span></span><button data-p="1" data-y="0" disabled>▲</button><span></span>
-  <button data-p="0" data-y="-1" disabled>◀</button><button id="stop" disabled>■</button><button data-p="0" data-y="1" disabled>▶</button>
-  <span></span><button data-p="-1" data-y="0" disabled>▼</button><span></span>
+  <label>Vitesse max <b id="vSpeed"></b></label><input id="speed" type="range" min="80" max="600" step="10">
+  <label>Amplitude des gestes <b id="vAmp"></b></label><input id="amp" type="range" min="20" max="150" step="5">
+  <label>Durée du sommeil (s) <b id="vSleep"></b></label><input id="sleep" type="range" min="5" max="120" step="5">
+  <label>Luminosité <b id="vBright"></b></label><input id="bright" type="range" min="20" max="100" step="5">
+  <label>Position de la ligne morte (%) <b id="vLine"></b></label><input id="line" type="range" min="0" max="100" step="1">
+  <div class="chk"><input type="checkbox" id="lineV"><span>Ligne verticale (sinon horizontale)</span></div>
+  <div class="chk"><input type="checkbox" id="lineShow"><span>Afficher la ligne pour la caler</span></div>
+  <div class="chk"><input type="checkbox" id="invPan"><span>Inverser tourner</span></div>
+  <div class="chk"><input type="checkbox" id="invTilt"><span>Inverser pencher</span></div>
+  <div class="chk"><input type="checkbox" id="invNod"><span>Inverser hocher</span></div>
+  <button id="close">Fermer le panneau</button>
 </div>
-
-<label for="speed">Vitesse : <b id="sv">300</b></label>
-<input id="speed" type="range" min="50" max="600" step="10" value="300">
-
-<div class="row">
-  <button data-r="-1" class="roll" disabled>↺ Roulis</button>
-  <button data-r="1" class="roll" disabled>Roulis ↻</button>
-</div>
-<div class="row">
-  <button id="demo" disabled>Séquence « regard »</button>
-</div>
-
-<div id="log"></div>
-
 <script>
 {
 const $=s=>document.querySelector(s);
-const logEl=$('#log');
-const log=m=>{logEl.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+logEl.textContent).slice(0,4000)};
+const c=$('#c'),x=c.getContext('2d');
+const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
-// --- Protocole DJI (DUML), décodé depuis la capture ---
+/* ---------- Réglages (gardés sur le téléphone) ---------- */
+const DEF={speed:300,amp:100,sleep:25,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false};
+let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('robot')||'{}')}}catch(_){}
+const save=()=>{try{localStorage.setItem('robot',JSON.stringify(S))}catch(_){}};
+for(const k of['speed','amp','sleep','bright','line']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
+for(const k of['lineV','lineShow','invPan','invTilt','invNod']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
+
+/* ---------- Protocole DJI (décodé depuis la capture) ---------- */
 function crc8(d){let c=0x77;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8C:c>>1}return c}
 function crc16(d){let c=0x3692;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8408:c>>1}return c}
 let seq=0x2000+Math.floor(Math.random()*0x1000);
 function frame(set,id,payload,rcv=0x04,type=0x40){
   payload=payload||new Uint8Array(0);
   const n=13+payload.length,f=new Uint8Array(n);
-  f[0]=0x55;f[1]=n&0xff;f[2]=((n>>8)&0x03)|0x04;f[3]=crc8(f.subarray(0,3));
-  f[4]=0x02;f[5]=rcv;f[6]=seq&0xff;f[7]=(seq>>8)&0xff;seq=(seq+1)&0xffff;
+  f[0]=0x55;f[1]=n&0xff;f[2]=((n>>8)&3)|4;f[3]=crc8(f.subarray(0,3));
+  f[4]=2;f[5]=rcv;f[6]=seq&0xff;f[7]=seq>>8&0xff;seq=(seq+1)&0xffff;
   f[8]=type;f[9]=set;f[10]=id;f.set(payload,11);
-  const c=crc16(f.subarray(0,n-2));f[n-2]=c&0xff;f[n-1]=c>>8;return f;
+  const k=crc16(f.subarray(0,n-2));f[n-2]=k&0xff;f[n-1]=k>>8;return f;
 }
-// Commande joystick : pitch, roll, yaw (1024 = neutre), puis 00 00 02
-function joy(pitch,yaw,roll=0){
-  const p=new Uint8Array(9),v=new DataView(p.buffer);
-  const cl=x=>Math.max(364,Math.min(1684,Math.round(1024+x)));
-  v.setUint16(0,cl(pitch),true);v.setUint16(2,cl(roll),true);v.setUint16(4,cl(yaw),true);p[8]=0x02;
-  return frame(0x04,0x01,p);
+const hex=h=>new Uint8Array(h.match(/../g).map(v=>parseInt(v,16)));
+// Ronin : pitch = pencher la tête, roll = hocher, yaw = tourner (visage monté sur le flanc gauche)
+function joy(pitch,roll,yaw){
+  const p=new Uint8Array(9),v=new DataView(p.buffer),cl=q=>Math.max(364,Math.min(1684,Math.round(1024+q)));
+  v.setUint16(0,cl(pitch),true);v.setUint16(2,cl(roll),true);v.setUint16(4,cl(yaw),true);p[8]=2;
+  return frame(4,1,p);
 }
-
-const hex=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)));
+let dev=null,tx=null,busy=Promise.resolve(),hbTimer=null;
+function send(f){if(!tx)return busy;busy=busy.then(async()=>{for(let i=0;i<f.length;i+=20)await tx.writeValueWithoutResponse(f.slice(i,i+20))}).catch(()=>{});return busy}
 const HB12=hex('1051010000000c00005000f1036624c01d00001c');
-function heartbeat(){send(frame(0x00,0x0e,hex('00'),0xe5,0x80));send(frame(0x04,0x12,HB12,0xe5,0x00))}
+function heartbeat(){send(frame(0,0x0e,hex('00'),0xe5,0x80));send(frame(4,0x12,HB12,0xe5,0))}
 async function handshake(){
   heartbeat();
-  for(const r of[0x04,0x04])await send(frame(0x00,0x01,null,r));
-  await send(frame(0x0d,0x01,new Uint8Array(9),0xe5));
-  await send(frame(0x07,0x0e,null,0x27));
-  await send(frame(0x00,0x01,null,0x04));
-  await send(frame(0x00,0x32,hex('11'),0xe5));
-  await send(frame(0x00,0x32,hex('11'),0xe5));
-  for(const r of[0x24,0x44,0x64,0xe5,0xc5])await send(frame(0x00,0x01,null,r));
-  await send(frame(0x0d,0x01,new Uint8Array(9),0xe5));
+  await send(frame(0,1,null,4));await send(frame(0,1,null,4));
+  await send(frame(0x0d,1,new Uint8Array(9),0xe5));await send(frame(7,0x0e,null,0x27));
+  await send(frame(0,1,null,4));await send(frame(0,0x32,hex('11'),0xe5));await send(frame(0,0x32,hex('11'),0xe5));
+  for(const r of[0x24,0x44,0x64,0xe5,0xc5])await send(frame(0,1,null,r));
 }
-let hbTimer=null;
-// --- Bluetooth ---
-let dev=null,tx=null,busy=Promise.resolve(),rx=0;
-async function send(f){
-  if(!tx)return;
-  busy=busy.then(async()=>{for(let i=0;i<f.length;i+=20)await tx.writeValueWithoutResponse(f.slice(i,i+20))}).catch(e=>log('Erreur envoi : '+e.message));
-  return busy;
-}
-function setUI(on){document.querySelectorAll('.pad button,#demo,.roll').forEach(b=>b.disabled=!on);$('#connect').textContent=on?'Déconnecter':'Connecter le Ronin'}
+const st=m=>$('#st').textContent=m;
 
-$('#connect').addEventListener('click',async()=>{
-  if(dev&&dev.gatt.connected){await stopAll();dev.gatt.disconnect();return}
-  if(!navigator.bluetooth){$('#status').textContent='Ce navigateur ne gère pas le Bluetooth web. Utilise Chrome (Android ou Mac).';return}
+$('#bt').addEventListener('click',async()=>{
+  if(dev&&dev.gatt.connected){await still();dev.gatt.disconnect();return}
+  if(!navigator.bluetooth){st('Bluetooth web indisponible : utilise Chrome.');return}
   try{
     dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xfff0]});
-    $('#status').textContent='Connexion à '+(dev.name||'appareil')+'…';
-    dev.addEventListener('gattserverdisconnected',()=>{tx=null;clearInterval(hbTimer);setUI(false);$('#status').textContent='Déconnecté';log('Déconnecté')});
+    st('Connexion…');
+    dev.addEventListener('gattserverdisconnected',()=>{tx=null;clearInterval(hbTimer);$('#bt').textContent='Connecter le Ronin';st('Déconnecté · le visage continue sans bouger la tête')});
     const srv=await(await dev.gatt.connect()).getPrimaryService(0xfff0);
     tx=await srv.getCharacteristic(0xfff5);
-    const nt=await srv.getCharacteristic(0xfff4);
-    nt.addEventListener('characteristicvaluechanged',e=>{rx++;const b=new Uint8Array(e.target.value.buffer);if(rx<=6||b[9]===4&&b[10]===1)log('Reçu : '+[...b].map(x=>x.toString(16).padStart(2,'0')).join(''));if(rx%25===1)$('#status').textContent='Connecté à '+(dev.name||'Ronin')+' · '+rx+' messages reçus'});
-    await nt.startNotifications();
-    await handshake();hbTimer=setInterval(heartbeat,1000);log('Poignée de main envoyée, signal de présence toutes les secondes.');
-    setUI(true);$('#status').textContent='Connecté à '+(dev.name||'Ronin');log('Connecté. Service FFF0, écriture FFF5, réception FFF4.');
-  }catch(e){$('#status').textContent='Échec : '+e.message;log('Échec : '+e.message)}
+    const nt=await srv.getCharacteristic(0xfff4);await nt.startNotifications();
+    await handshake();hbTimer=setInterval(heartbeat,1000);
+    $('#bt').textContent='Déconnecter';st('Connecté à '+(dev.name||'Ronin'));
+    keepAwake();
+  }catch(e){st('Échec : '+e.message)}
 });
 
-// --- Commandes ---
-const speed=()=>+$('#speed').value;
-$('#speed').addEventListener('input',()=>$('#sv').textContent=speed());
-let timer=null,cur=[0,0,0];
-function hold(p,y,r=0){cur=[p,y,r];clearInterval(timer);const go=()=>send(joy(cur[0]*speed(),cur[1]*speed(),cur[2]*speed()));go();timer=setInterval(go,200)}
-async function stopAll(){clearInterval(timer);timer=null;cur=[0,0,0];for(let i=0;i<3;i++)await send(joy(0,0))}
+/* ---------- Mouvement : position estimée + gestes doux ---------- */
+// Le Ronin reçoit des vitesses : on intègre ce qu'on envoie pour savoir à peu près où est la tête.
+const pos={pan:0,tilt:0,nod:0};   // en "unités·s" (vitesse × secondes)
+const LIM={pan:900,tilt:300,nod:260};
+let vel={pan:0,tilt:0,nod:0},moveId=0;
+function sendVel(){
+  const sP=S.invPan?-1:1,sT=S.invTilt?-1:1,sN=S.invNod?-1:1;
+  send(joy(vel.tilt*sT,vel.nod*sN,vel.pan*sP));
+}
+setInterval(()=>{if(tx)sendVel()},100);
+// Va vers une cible avec une accélération et un freinage en douceur (profil en sinus)
+async function moveTo(t,minDur=0.6){
+  const id=++moveId,a=S.amp/100;
+  const d={};
+  for(const ax of['pan','tilt','nod']){
+    const goal=t[ax]===undefined?pos[ax]:Math.max(-LIM[ax],Math.min(LIM[ax],t[ax]))*a;
+    d[ax]=goal-pos[ax];
+  }
+  const big=Math.max(Math.abs(d.pan),Math.abs(d.tilt),Math.abs(d.nod));
+  const T=Math.max(minDur,big*Math.PI/(2*S.speed*(t.slow||1)));
+  const t0=performance.now();
+  while(true){
+    if(id!==moveId)return;
+    const el=(performance.now()-t0)/1000;if(el>=T)break;
+    const k=Math.PI/(2*T)*Math.sin(Math.PI*el/T);
+    vel={pan:d.pan*k,tilt:d.tilt*k,nod:d.nod*k};
+    await wait(50);
+    for(const ax in vel)pos[ax]+=vel[ax]*0.05;
+  }
+  vel={pan:0,tilt:0,nod:0};
+  if(tx)for(let i=0;i<2;i++)sendVel();
+}
+async function still(){moveId++;vel={pan:0,tilt:0,nod:0};if(tx)for(let i=0;i<3;i++)await send(joy(0,0,0))}
 
-document.querySelectorAll('.pad button[data-p]').forEach(b=>{
-  const p=+b.dataset.p,y=+b.dataset.y;
-  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('on');hold(p,y);log('Mouvement '+b.textContent)});
-  const up=()=>{if(!b.classList.contains('on'))return;b.classList.remove('on');stopAll()};
-  b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);
-});
-document.querySelectorAll('.roll').forEach(b=>{
-  const r=+b.dataset.r;
-  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('on');hold(0,0,r);log('Roulis '+(r>0?'droite':'gauche'))});
-  const up=()=>{if(!b.classList.contains('on'))return;b.classList.remove('on');stopAll()};
-  b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);
-});
-$('#stop').addEventListener('click',()=>{demoOn=false;stopAll();log('Stop')});
+/* ---------- Visage : grille de points OLED ---------- */
+const F={open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0};
+let W=0,H=0,D=1;
+function size(){D=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;x.setTransform(D,0,0,D,0,0)}
+addEventListener('resize',size);size();
+function eyeAt(px,py,ex,ey,ew,eh,mood,side){
+  let dx=(px-ex)/ew,dy=(py-ey)/eh;
+  if(mood==='sleep'){const curve=0.35*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy-curve)<0.22}
+  if(mood==='curious'){const s=side<0?1.18:0.82;dx/=s;dy/=s}
+  return dx**4+dy**4<=1;
+}
+function render(now){
+  const e=0.12;
+  F.lx+=(F.lxT-F.lx)*e;F.ly+=(F.lyT-F.ly)*e;F.glow+=(F.glowT-F.glow)*0.05;
+  const blink=now<F.blinkUntil;F.open+=((blink?0.06:F.openT)-F.open)*(blink?0.5:0.15);
+  x.fillStyle='#000';x.fillRect(0,0,W,H);
+  const step=Math.max(9,Math.round(Math.min(W,H)/15));
+  const cols=Math.floor(W/step),rows=Math.floor(H/step),ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
+  const cx=W/2,cy=H/2,ew=Math.min(W*0.13,H*0.3),eh=Math.min(H*0.3,W*0.2)*Math.max(0.06,F.open);
+  const gap=Math.min(W*0.22,H*0.55),lookX=F.lx*W*0.12,lookY=F.ly*H*0.12;
+  const lineP=S.line/100*(S.lineV?W:H),lineHalf=step*0.75;
+  const a=S.bright/100*F.glow,r=step*0.32;
+  x.fillStyle=`rgba(255,255,255,${a})`;
+  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const px=ox+i*step,py=oy+j*step;
+    if(Math.abs((S.lineV?px:py)-lineP)<lineHalf)continue;
+    const lit=eyeAt(px,py,cx-gap+lookX,cy+lookY,ew,eh,F.mood,-1)||eyeAt(px,py,cx+gap+lookX,cy+lookY,ew,eh,F.mood,1);
+    if(lit){x.beginPath();x.arc(px,py,r,0,7);x.fill()}
+  }
+  if(S.lineShow&&!$('#panel').classList.contains('hide')){x.fillStyle='rgba(255,60,60,.6)';S.lineV?x.fillRect(lineP-1,0,2,H):x.fillRect(0,lineP-1,W,2)}
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+// Clignements naturels quand il est éveillé
+(async function blinks(){while(true){await wait(rand(2200,6500));if(F.mood!=='sleep'){F.blinkUntil=performance.now()+140;if(Math.random()<0.2){await wait(260);F.blinkUntil=performance.now()+120}}}})();
 
-// Séquence « regard » : cherche à gauche, à droite, lève la tête, baisse, revient
-let demoOn=false;
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function move(p,y,ms){if(!demoOn)return;hold(p,y);await wait(ms);await stopAll();}
-$('#demo').addEventListener('click',async()=>{
-  if(demoOn){demoOn=false;await stopAll();$('#demo').textContent='Séquence « regard »';return}
-  demoOn=true;$('#demo').textContent='Arrêter la séquence';log('Séquence démarrée');
-  const steps=[[0,-.5,2500],[0,0,1500],[0,.5,4000],[0,0,1000],[.4,0,1200],[0,0,1500],[-.4,0,1200],[0,-.5,1800],[0,0,2000]];
-  for(const[p,y,ms]of steps){if(!demoOn)break;await move(p,y,ms);if(p===0&&y===0)await wait(ms)}
-  demoOn=false;$('#demo').textContent='Séquence « regard »';log('Séquence terminée');
+/* ---------- Comportements ---------- */
+let alive=false;
+const look=(lx,ly=0)=>{F.lxT=lx;F.lyT=ly};
+async function gestureTurn(){
+  const dir=pick([-1,1]),amt=rand(0.35,1)*LIM.pan*dir;
+  look(dir*0.9,rand(-0.2,0.2));await wait(rand(250,450));            // les yeux partent en premier
+  const m=moveTo({pan:amt,nod:rand(-0.3,0.3)*LIM.nod});
+  await wait(400);look(dir*0.3,F.lyT*0.5);await m;look(rand(-0.15,0.15),rand(-0.1,0.1));
+  await wait(rand(1200,3500));
+}
+async function gestureTilt(){
+  F.mood='curious';look(rand(-0.2,0.2),-0.15);
+  await moveTo({tilt:pick([-1,1])*rand(0.6,1)*LIM.tilt},0.9);
+  await wait(rand(1500,3200));
+  await moveTo({tilt:0},0.9);F.mood='normal';look(0,0);
+}
+async function gestureNod(){
+  const up=Math.random()<0.6;look(F.lxT,up?-0.8:0.8);
+  await moveTo({nod:(up?1:-1)*rand(0.5,1)*LIM.nod},0.8);
+  await wait(rand(1000,2500));
+  await moveTo({nod:0},0.8);look(F.lxT,0);
+}
+async function gestureScan(){
+  const dir=pick([-1,1]);look(dir*0.6,0);
+  await moveTo({pan:dir*LIM.pan*0.8,slow:0.35});
+  await wait(600);look(-dir*0.6,0);
+  await moveTo({pan:-dir*LIM.pan*0.6,slow:0.35});look(0,0);
+}
+async function gestureStare(){look(0,0);F.openT=1.15;await wait(rand(2500,5000));F.openT=1}
+async function gestureYes(){for(let i=0;i<2;i++){await moveTo({nod:LIM.nod*0.35},0.35);await moveTo({nod:-LIM.nod*0.15},0.35)}await moveTo({nod:0},0.4)}
+async function sleepPhase(){
+  F.mood='normal';look(0,0.5);F.openT=0.3;
+  await moveTo({pan:0,tilt:0,nod:-LIM.nod*0.8},2.5);
+  F.mood='sleep';F.openT=1;
+  const end=performance.now()+S.sleep*1000;
+  while(alive&&performance.now()<end){F.glowT=0.35;await wait(2200);F.glowT=0.7;await wait(2200)}
+  F.glowT=1;
+}
+async function wake(){
+  F.mood='normal';F.openT=0.15;look(0,0.3);await wait(600);
+  F.openT=0.6;await wait(500);F.blinkUntil=performance.now()+150;await wait(400);F.openT=1;
+  await moveTo({nod:0},1.8);look(0,0);await wait(700);
+}
+async function lifeLoop(){
+  while(alive){
+    await sleepPhase();if(!alive)break;
+    await wake();
+    const n=Math.round(rand(5,10));
+    for(let i=0;i<n&&alive;i++){
+      const g=pick([gestureTurn,gestureTurn,gestureTurn,gestureTilt,gestureNod,gestureScan,gestureStare,gestureYes]);
+      await g();await wait(rand(300,1500));
+    }
+    await moveTo({pan:0,tilt:0,nod:0},2);
+  }
+}
+$('#life').addEventListener('click',async()=>{
+  if(alive){alive=false;await still();F.mood='normal';F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot';return}
+  alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();
+  $('#panel').classList.add('hide');lifeLoop();
 });
+$('#home').addEventListener('click',async()=>{alive=false;$('#life').textContent='Démarrer la vie du robot';await moveTo({pan:0,tilt:0,nod:0},1.5);F.mood='normal';look(0,0)});
 
-document.addEventListener('visibilitychange',()=>{if(document.hidden){demoOn=false;stopAll()}});
+/* ---------- Écran ---------- */
+async function keepAwake(){try{await document.documentElement.requestFullscreen()}catch(_){}try{await navigator.wakeLock.request('screen')}catch(_){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)try{navigator.wakeLock.request('screen')}catch(_){}});
+$('#corner').addEventListener('click',()=>$('#panel').classList.toggle('hide'));
+$('#close').addEventListener('click',()=>$('#panel').classList.add('hide'));
 }
 </script>
 </body>
