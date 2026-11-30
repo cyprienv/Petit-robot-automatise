@@ -1,5 +1,5 @@
 // Garde le robot en cache pour qu'il marche sans internet
-const C='petit-robot-v15';
+const C='petit-robot-v16';
 const FILES=['./','index.html','remote.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==C).map(n=>caches.delete(n)))));self.clients.claim()});
