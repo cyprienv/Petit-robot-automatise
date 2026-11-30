@@ -115,9 +115,9 @@ const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
 /* =========================================================
    RÉGLAGES (gardés sur le téléphone)
    ========================================================= */
-const DEF={games:true,boredSec:60,flipSpeed:300,flipTime:2,flipOften:false,remote:false,remoteIdle:20,remoteCode:'',spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
+const DEF={games:true,boredSec:60,flipSpeed:300,flipTime:2,flipOften:false,spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
   invPan:false,invTilt:false,invNod:false,auto:true,vision:true,camMirror:false,camPrev:false,
-  clap:true,clap2:false,voice:false,soundMirror:false,clapSens:50};
+  clap:true,clap2:false,clapSens:50};
 let S={...DEF};
 try{const saved=JSON.parse(localStorage.getItem('robot2')||'{}');S={...DEF,...saved}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot2',JSON.stringify(S))}catch(_){}};
@@ -127,7 +127,7 @@ for(const k of['speed','amp','awake','sleep','bright','line','clapSens','danceOf
 }
 for(const k of['lineShow','flip','invPan','invTilt','invNod','auto','vision','camMirror','camPrev','clap','clap2','spinOften','flipOften','games']){
   const el=$('#'+k);el.checked=S[k];
-  el.addEventListener('change',()=>{S[k]=el.checked;save();if(k==='flip')lockOrientation();if(k==='remote')startRemote()});
+  el.addEventListener('change',()=>{S[k]=el.checked;save();if(k==='flip')lockOrientation()});
 }
 
 /* =========================================================
@@ -250,7 +250,7 @@ async function halt(){moveId++;zero();if(tx)for(let i=0;i<3;i++)await send(joyFr
    VISAGE : grille de points sur écran OLED
    ========================================================= */
 const c=$('#c'),g=c.getContext('2d');
-const F={upside:false,anim:null,animT0:0,open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0,wink:0,winkUntil:0};
+const F={upside:false,anim:null,animT0:0,open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'sleep',glow:1,glowT:1,blinkUntil:0,wink:0,winkUntil:0};
 const look=(x,y=0)=>{F.lxT=x;F.lyT=y};
 let W=0,H=0;
 function resize(){const D=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;g.setTransform(D,0,0,D,0,0)}
@@ -265,13 +265,6 @@ function deadLine(){
   if(a===180)return{v:true,at:(1-p)*W};
   return{v:true,at:p*W};
 }
-// Forme d'un œil : renvoie true si le point (dx,dy normalisés de -1 à 1) est allumé
-function inEye(dx,dy,mood,side){
-  if(mood==='sleep'){const cv=0.35*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy-cv)<0.22}
-  if(mood==='happy'){const cv=-0.35*(1-Math.min(1,dx*dx))+0.15;return Math.abs(dx)<=1&&Math.abs(dy-cv)<0.24}
-  if(mood==='curious'){const s=side<0?1.18:0.82;dx/=s;dy/=s}
-  return dx**4+dy**4<=1;
-}
 function render(){
   const t=now(),e=0.06+0.3*E;
   F.lx+=(F.lxT-F.lx)*e;F.ly+=(F.lyT-F.ly)*e;F.glow+=(F.glowT-F.glow)*0.05;
@@ -282,12 +275,8 @@ function render(){
   const ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
   const LP=deadLine(),band=step*0.75,up=F.upside;
   const L=up?{v:LP.v,at:(LP.v?W:H)-LP.at}:LP;            // tête à l'envers : on retourne le dessin
-  // Zone libre pour les animations (du côté de la ligne cassée où il y a le plus de place)
-  {const half=Math.min(W,H)/2,vMax=(H/2)/half,gapV=1.2*step/half;
-   if(L.v)ZONE={a:-vMax+0.05,b:vMax-0.05};
-   else{const lv=(L.at-H/2)/half,above={a:-vMax+0.05,b:lv-gapV},below={a:lv+gapV,b:vMax-0.05};
-     ZONE=(below.b-below.a)>=(above.b-above.a)?below:above}}
   GRID={cols,rows,ox,oy,step,lineRow:L.v?-1:Math.round((L.at-oy)/step)};
+  UM=(W/2)/(Math.min(W,H)/2);VM=(H/2)/(Math.min(W,H)/2);   // demi-largeur et demi-hauteur de l'écran
   // Yeux : 3 colonnes de points, bouts droits, aussi hauts que les anciens yeux
   const gap=Math.round(Math.min(W*0.2,H*0.5)/step)*step,fullH=Math.min(H*0.3,W*0.2);
   let baseX=W/2,baseY=H/2;
@@ -329,9 +318,9 @@ requestAnimationFrame(render);
    ÉTAT DU ROBOT
    ========================================================= */
 let alive=false,asleep=false,following=false;
-let wakeReq=false,sleepReq=false,soundReq=null,voiceReq=null;
+let wakeReq=false,sleepReq=false;
 // Attente qui s'interrompt dès que quelque chose demande son attention
-function pending(){return asleep?(wakeReq||manual):(sleepReq||manual||danceReq||spinReq||flipReq||!!gameReq||!!soundReq||!!voiceReq||followWanted())}
+function pending(){return asleep?wakeReq:(sleepReq||danceReq||spinReq||flipReq||!!gameReq||followWanted())}
 function wait(ms){return new Promise(r=>{const t0=now(),id=setInterval(()=>{if(now()-t0>=ms||(ms>200&&pending())){clearInterval(id);r()}},30)})}
 
 // Humeur : 0 = dans la lune (lent, paupières lourdes), 1 = alerte (rapide, grands yeux)
@@ -420,7 +409,7 @@ async function sleepPhase(){
   await moveTo({pan:0,tilt:pick([-0.6,0.6]),nod:0},{min:2.5});   // s'endort la tête penchée sur le côté
   F.mood='sleep';F.openT=1;asleep=true;sleepReq=false;
   const end=now()+S.sleep*1000;
-  while(alive&&!wakeReq&&!manual&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
+  while(alive&&!wakeReq&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
   F.glowT=1;asleep=false;
 }
 async function wake(){
@@ -435,35 +424,31 @@ async function wake(){
 /* =========================================================
    DANSES : chorégraphies en rythme + animations en points
    ========================================================= */
-let ZONE={a:-1,b:1},GRID=null;
+let GRID=null,UM=1,VM=1,SCANDIR=1;
 const LEVELS=new Float32Array(8);       // niveaux du micro par bande (pour l'égaliseur)
 let micLive=false;
 const fr=x=>x-Math.floor(x);
 // Chaque animation dit si un point (u,v : -1..1 environ, centre = 0) est allumé à l'instant t (s)
 const ANIM={
-  // ondes en cercles qui partent du centre
-  rings:(t,u,v,d)=>{const r=Math.hypot(u,v);return r<1.6&&fr(r*2.2-t*1.6)<d*1.1},
-  // carrés concentriques
-  squares:(t,u,v,d)=>{const r=Math.max(Math.abs(u),Math.abs(v)*1.0);return r<1.6&&fr(r*2-t*1.3)<d*1.1},
-  // rayons qui jaillissent
-  rays:(t,u,v,d)=>{const r=Math.hypot(u,v),a=Math.atan2(v,u)/(Math.PI*2)*12,k=fr(t*1.2);return r>0.15&&r<0.25+k*1.5&&r>k*1.2&&Math.abs(fr(a+0.5)-0.5)*r*Math.PI*2/12<d*0.55},
-  // vague façon musique
-  wave:(t,u,v,d)=>{const mid=(ZONE.a+ZONE.b)/2,amp=Math.max(0,(ZONE.b-ZONE.a)/2-d*0.8);return Math.abs(v-mid-amp*Math.sin(u*3.2-t*5)*Math.cos(t*1.7))<d*0.6},
-  // égaliseur (suit le micro s'il entend quelque chose, sinon il invente)
-  eq:(t,u,v,d)=>{const cols=8,ci=Math.floor((u+1.6)/3.2*cols);if(ci<0||ci>=cols)return false;
-     const cx=-1.6+(ci+0.5)*3.2/cols;if(Math.abs(u-cx)>3.2/cols*0.32)return false;
-     const fake=0.25+0.6*Math.abs(Math.sin(t*(2.3+ci*0.7)+ci*1.3));
-     const h=micLive&&LEVELS[ci]>0.08?LEVELS[ci]:fake;return v<=ZONE.b&&v>=ZONE.b-h*(ZONE.b-ZONE.a)},   // barres qui montent depuis le bas de la zone libre
-  // croix qui grandit
-  plus:(t,u,v,d)=>{const k=fr(t*0.9)*1.6;return(Math.abs(u)<d*0.6||Math.abs(v)<d*0.6)&&Math.max(Math.abs(u),Math.abs(v))<k},
+  // ondes en cercles qui partent du centre et remplissent tout l'écran
+  rings:(t,u,v,d)=>fr(Math.hypot(u,v)*2.2-t*1.6)<d*1.1,
+  // vague façon musique, sur toute la largeur et toute la hauteur
+  wave:(t,u,v,d)=>{const amp=Math.max(0,VM-d*0.8);return Math.abs(v-amp*Math.sin(u/UM*Math.PI*1.5-t*5)*Math.cos(t*1.7))<d*0.6},
+  // égaliseur sur toute la largeur, barres qui montent du bas de l'écran (suit la musique si le micro l'entend)
+  eq:(t,u,v,d)=>{const cols=12,ci=Math.floor((u+UM)/(2*UM)*cols);if(ci<0||ci>=cols)return false;
+     const cx=-UM+(ci+0.5)*2*UM/cols;if(Math.abs(u-cx)>2*UM/cols*0.3)return false;
+     const fake=0.2+0.75*Math.abs(Math.sin(t*(2.3+ci*0.7)+ci*1.3));
+     const h=micLive&&LEVELS[ci%8]>0.08?LEVELS[ci%8]:fake;return v>=VM-h*2*VM},
+  // scan : une ligne qui traverse l'écran d'un côté à l'autre pendant qu'il fait le tour de la pièce
+  scan:(t,u,v,d)=>{const ph=Math.min(1,t/S.spinTime),x=SCANDIR*(-UM+2*UM*ph);
+     if(Math.abs(u-x)<d*0.6)return true;                                   // la ligne
+     const back=(x-u)*SCANDIR;return back>0&&back<d*5&&Math.random()<0.45*(1-back/(d*5))},   // traînée de points qui s'efface
   // yeux étincelles qui scintillent
   sparkle:(t,u,v,d)=>{const s=0.18+0.12*Math.abs(Math.sin(t*6));
      for(const ex of[-0.75,0.75]){const x=u-ex,y=v;if((Math.abs(x)<d*0.6&&Math.abs(y)<s*1.6)||(Math.abs(y)<d*0.6&&Math.abs(x)<s*1.6))return true}return false},
 };
 const showAnim=a=>{F.anim=a;F.animT0=now()};
 const beat=()=>60/S.bpm;
-// Mouvement calé sur un nombre de temps
-const onBeat=(t,beats)=>moveTo({pan:here('pan'),tilt:here('tilt'),nod:here('nod'),...t},{slow:3,min:beats*beat()});
 // Suit une trajectoire continue (positions en fraction des limites, en fonction du temps en battements).
 // La vitesse envoyée suit la trajectoire en douceur : pas d'arrêt entre les mouvements.
 async function path(fn,beats){
@@ -488,13 +473,10 @@ const ROUTINES=[
     await path(tb=>({pan:0.25*sn(tb/4),tilt:0.35*sn(tb/2)}),16)},
   async function penche(){showAnim('eq');                 // penche d'un côté puis de l'autre, en rythme
     await path(tb=>({tilt:0.7*sn(tb/4),pan:0.08*sn(tb/8)}),16)},
-  async function robot(){showAnim('squares');            // pose en pose, en douceur
-    const P=[[0,0],[-0.3,-0.4],[-0.3,0.4],[0.3,0.4],[0.3,-0.4],[0,0]];
-    await path(tb=>{const i=Math.min(P.length-2,Math.floor(tb/2)),f=ease(Math.min(1,(tb/2-i)*1.4));
-      return{pan:P[i][0]+(P[i+1][0]-P[i][0])*f,tilt:P[i][1]+(P[i+1][1]-P[i][1])*f}},10)},
   async function tourbillon(){showAnim('rings');          // grand cercle lent
     await path(tb=>({pan:0.45*sn(tb/8),tilt:0.6*sn(tb/8+0.25)}),16)},
-  async function vrille(){showAnim('rays');await spin(pick([-1,1]))},   // un tour complet sur lui-même
+  async function scanPiece(){                             // il scanne la pièce : un 360 avec la ligne qui traverse l'écran
+    const dir=pick([-1,1]);SCANDIR=dir;showAnim('scan');await spin(dir)},
 ];
 let dancing=false;
 async function dance(){
@@ -535,74 +517,6 @@ async function flip(){
 }
 let flipReq=false;
 async function gSpin(){look(pick([-1,1])*0.8,0);E=1;await spin(pick([-1,1]));look(0,0)}
-
-
-/* =========================================================
-   TÉLÉCOMMANDE (un autre téléphone, via internet)
-   Les messages passent par un relais public (MQTT). Le code secret
-   sert de canal privé entre le robot et la télécommande.
-   ========================================================= */
-let manual=false,lastRemote=0,joyCmd={pan:0,nod:0,tilt:0,at:0},mq=null,remoteOn=false;
-const remoteCode=()=>{if(!S.remoteCode){const a='abcdefghjkmnpqrstuvwxyz23456789';S.remoteCode=Array.from({length:8},()=>a[Math.floor(Math.random()*a.length)]).join('');save()}return S.remoteCode};
-const remoteURL=()=>new URL('remote.html#'+remoteCode(),location.href).href;
-function loadScript(src){return new Promise((ok,ko)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('chargement impossible : '+src));document.head.appendChild(e)})}
-async function showQR(){
-  const box=$('#qr');if(!S.remote){box.style.display='none';return}
-  try{if(!window.QRCode)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js');
-    box.innerHTML='';new QRCode(box,{text:remoteURL(),width:150,height:150});box.style.display='block'}catch(_){}
-}
-async function startRemote(){
-  showQR();
-  if(remoteOn||!S.remote)return;remoteOn=true;
-  const rs=m=>$('#rem').textContent='Télécommande : '+m;
-  try{
-    if(!window.mqtt)await loadScript('https://unpkg.com/mqtt@5/dist/mqtt.min.js');
-    const base='petitrobot/'+remoteCode();
-    mq=mqtt.connect('wss://broker.hivemq.com:8884/mqtt',{clientId:'robot-'+Math.random().toString(16).slice(2),reconnectPeriod:3000});
-    mq.on('connect',()=>{mq.subscribe(base+'/cmd');rs('prête · scanne le QR code avec l’autre téléphone')});
-    mq.on('offline',()=>rs('hors ligne (pas d’internet ?)'));
-    mq.on('message',(_,buf)=>{let m;try{m=JSON.parse(buf.toString())}catch(_){return}onRemote(m)});
-    setInterval(()=>{if(mq&&mq.connected)mq.publish(base+'/state',JSON.stringify({mode:manual?'manuel':'auto',asleep,ronin:!!tx,alive}))},1500);
-  }catch(e){rs('indisponible ('+e.message+')');remoteOn=false}
-}
-function onRemote(m){
-  if(!alive&&m.t!=='start')return;
-  if(m.t==='start'){if(!alive)startLife();return}
-  if(m.t==='auto'){manual=false;return}
-  lastRemote=now();
-  if(m.t==='sleep'){manual=false;if(!asleep){sleepReq=true;moveId++}return}
-  if(m.t==='wake'){if(asleep)wakeReq=true;return}
-  if(asleep)wakeReq=true;
-  manual=true;
-  if(m.t==='joy')joyCmd={pan:clamp(+m.pan||0,-1,1),nod:clamp(+m.nod||0,-1,1),tilt:clamp(+m.tilt||0,-1,1),at:now()};
-  else remoteQueue.push(m);
-}
-const remoteQueue=[];
-// Mode manuel : il obéit à la télécommande, puis repasse en automatique si on ne touche plus à rien
-async function manualMode(){
-  F.mood='normal';F.openT=1.1;F.anim=null;
-  while(alive&&manual&&!sleepReq){
-    if(now()-lastRemote>S.remoteIdle*1000){manual=false;break}
-    const m=remoteQueue.shift();
-    if(m){
-      if(m.t==='dance')await dance();
-      else if(m.t==='spin')await spin(m.dir||1);
-      else if(m.t==='recenter')await recenter();
-      else if(m.t==='wink'){F.wink=pick([-1,1]);F.winkUntil=now()+500}
-      else if(m.t==='blink'){F.blinkUntil=now()+150}
-      else if(m.t==='mood'){F.anim=null;F.mood=m.m==='curious'?'curious':'normal';F.openT=m.m==='big'?1.3:m.m==='tired'?0.5:1.1}
-      else if(m.t==='anim'){F.anim=m.a&&ANIM[m.a]?m.a:null;F.animT0=now()}
-      continue;
-    }
-    const j=now()-joyCmd.at<400?joyCmd:{pan:0,nod:0,tilt:0};   // si les messages s'arrêtent, il s'arrête
-    const vm=Math.min(640,S.speed*1.6);
-    for(const ax of AXES)vel[ax]+=((j[ax]||0)*vm-vel[ax])*0.4;
-    if(Math.abs(j.pan)+Math.abs(j.nod)>0.05)look(j.pan*0.9,-j.nod*0.8);else look(F.lxT*0.95,F.lyT*0.95);
-    await sleepMs(50);integrate(0.05);
-  }
-  zero();F.anim=null;F.openT=1;
-  if(alive&&!sleepReq){F.blinkUntil=now()+150;await moveTo({pan:0,tilt:0,nod:0},{min:1.2});await recenter()}
-}
 
 
 /* =========================================================
@@ -700,7 +614,7 @@ async function playTetris(){
   zero();
 }
 // Pendant un jeu, il s'arrête si quelque chose de plus intéressant arrive
-const pending2=()=>!!gameReq||!!soundReq||!!voiceReq||manual||danceReq||spinReq||flipReq||followWanted();
+const pending2=()=>!!gameReq||danceReq||spinReq||flipReq||followWanted();
 async function playGame(kind){
   kind=kind||pick(['pong','tetris']);
   F.openT=1;look(0,0);await moveTo({pan:0,tilt:0,nod:0},{min:0.8});
@@ -714,21 +628,20 @@ let lastBored=now(),lastSeen=now(),gameReq=null;
    BOUCLE DE VIE
    ========================================================= */
 async function lifeLoop(){
+  // Au démarrage : il dort (respiration lumineuse) pendant que le Ronin se recentre, puis se réveille
+  F.mood='sleep';F.openT=1;F.glowT=0.4;
   await recenter();
-  // Au démarrage : il dort un instant, puis se réveille
-  F.mood='sleep';F.openT=1;await sleepMs(rand(900,1600));
+  for(let k=0;k<2&&alive;k++){F.glowT=0.4;await sleepMs(900);F.glowT=0.8;await sleepMs(900)}
+  F.glowT=1;
   let first=true;
   while(alive){
     if(!first){await sleepPhase();if(!alive)break}
     first=false;
     await wake();
-    if(alive&&!sleepReq&&!manual&&Math.random()<0.5)await greet();      // salut, une fois sur deux
+    if(alive&&!sleepReq&&Math.random()<0.5)await greet();      // salut, une fois sur deux
     let sinceRec=0,nextRec=Math.round(rand(8,16));
     const until=S.auto?now()+S.awake*60000*rand(0.8,1.2):Infinity;
     while(alive&&!sleepReq&&now()<until){
-      if(manual){await manualMode();continue}
-      if(soundReq){await reactSound();continue}
-      if(voiceReq){await reactVoice();continue}
       if(danceReq){danceReq=false;await dance();continue}
       if(spinReq){spinReq=false;await gSpin();continue}
       if(flipReq){flipReq=false;await flip();continue}
@@ -752,7 +665,7 @@ async function startLife(){
   $('#panel').classList.add('hide');goFullscreen();startEar();startEye();lifeLoop();      // micro : seulement les claquements de mains
 }
 async function stopLife(){
-  alive=false;F.anim=null;GAME=null;gameReq=null;F.upside=false;dancing=false;danceReq=false;spinReq=false;flipReq=false;asleep=false;wakeReq=sleepReq=false;soundReq=voiceReq=null;following=false;
+  alive=false;setTimeout(()=>{if(!alive){F.mood='sleep';F.openT=1}},50);F.anim=null;GAME=null;gameReq=null;F.upside=false;dancing=false;danceReq=false;spinReq=false;flipReq=false;asleep=false;wakeReq=sleepReq=false;following=false;
   await halt();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);
   $('#life').textContent='Démarrer la vie du robot';
 }
@@ -812,18 +725,6 @@ async function startEye(){
     if(eyeMode)es((eyeMode==='visages'?'suit les visages':'mode mouvement (pas de détecteur)')+' · '+(ago===null?'rien vu pour l’instant':ago<0.5?'JE TE VOIS':'vu il y a '+Math.round(ago)+' s'));
   },400);
 }
-// Cherche un visage du regard, d'abord du côté indiqué. Renvoie true s'il en trouve un.
-async function seekFace(pref){
-  ignoreUntil=0;await sleepMs(500);if(faceFresh())return true;
-  const first=pref?Math.sign(pref):pick([-1,1]);
-  for(const side of[first,-first]){
-    if(!alive||sleepReq)return false;
-    look(side*0.7,0);
-    if(await moveTo({pan:side*0.75,nod:0},{slow:0.5,seek:true})==='found')return true;
-    await sleepMs(400);if(faceFresh())return true;
-  }
-  look(0,0);return false;
-}
 // Suit la personne quelques secondes, puis se désintéresse
 async function follow(){
   if(target&&target.motion){                       // mode mouvement : un coup d'œil vers ce qui a bougé
@@ -835,7 +736,6 @@ async function follow(){
   let end=now()+rand(5000,14000),lost=0;
   while(alive&&!sleepReq&&now()<end){
     const t=target,tn=now();
-    if(tn-lastVoice<800)end=Math.max(end,tn+3000);           // tant que tu parles, il reste sur toi
     if(!t||tn-t.at>400){if(!lost)lost=tn;if(tn-lost>1500)break;vel.pan*=0.6;vel.nod*=0.6}
     else{
       lost=0;
@@ -856,56 +756,39 @@ async function follow(){
 }
 
 /* =========================================================
-   OREILLE : claquements, bruits forts et voix
+   OREILLE : claquements de mains (pour le réveiller ou l'endormir)
    ========================================================= */
-let earOn=false,claps=0,clapTimer=null,cooldown=0,lastVoice=0;
+let earOn=false,claps=0,clapTimer=null,cooldown=0;
 async function startEar(){
   if(earOn||!S.clap)return;
   try{
-    const ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}}});
+    const ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     const ac=new AudioContext();await ac.resume();
-    const split=ac.createChannelSplitter(2);ac.createMediaStreamSource(ms).connect(split);
-    const aL=ac.createAnalyser(),aR=ac.createAnalyser();aL.fftSize=aR.fftSize=1024;split.connect(aL,0);split.connect(aR,1);
-    const L=new Float32Array(1024),R=new Float32Array(1024),fb=new Float32Array(aL.frequencyBinCount);
-    const hz=ac.sampleRate/aL.fftSize,b0=Math.round(300/hz),b1=Math.round(3400/hz);
-    const maxLag=Math.ceil(ac.sampleRate*0.0006);
-    const nch=ms.getAudioTracks()[0].getSettings().channelCount||1;
-    let floor=0.01,prevRms=0,stereo=null,cand=null,lastHit=0,vRun=0,vGap=0,vDirs=[],lastVoiceReact=0;
-    earOn=true;micLive=true;$('#ear').textContent='Micro : à l’écoute';
-    // Direction : décalage entre les deux micros (seulement si le micro est vraiment stéréo)
-    const dirOf=()=>{let best=-1e9,lag=0;for(let l=-maxLag;l<=maxLag;l++){let s=0;for(let i=maxLag;i<1024-maxLag;i+=2)s+=L[i]*R[i+l];if(s>best){best=s;lag=l}}
-      return clamp(-lag/maxLag*1.4,-1,1)*(S.soundMirror?-1:1)};
+    const an=ac.createAnalyser();an.fftSize=1024;ac.createMediaStreamSource(ms).connect(an);
+    const L=new Float32Array(1024),fb=new Float32Array(an.frequencyBinCount);
+    let floor=0.01,prevRms=0,cand=null,lastHit=0;
+    earOn=true;micLive=true;$('#ear').textContent='Micro : à l’écoute des claquements';
     setInterval(()=>{
-      aL.getFloatTimeDomainData(L);aR.getFloatTimeDomainData(R);
-      let pk=0,sum=0,diff=0;for(let i=0;i<1024;i++){const a=Math.abs(L[i]);if(a>pk)pk=a;sum+=L[i]*L[i];diff+=Math.abs(L[i]-R[i])}
-      if(stereo===null&&sum>0.01){stereo=nch>1&&diff>1;$('#ear').textContent='Micro : à l’écoute des claquements'}
+      an.getFloatTimeDomainData(L);
+      let pk=0,sum=0;for(let i=0;i<1024;i++){const a=Math.abs(L[i]);if(a>pk)pk=a;sum+=L[i]*L[i]}
       const rms=Math.sqrt(sum/1024),t=now(),k=1.6-S.clapSens/100*1.3;
-      // Claquement / bruit fort : montée brutale puis retombée en moins de 120 ms
+      // Claquement : montée brutale puis retombée en moins de 120 ms (une voix ou une musique dure plus longtemps)
       if(cand){
-        if(rms<cand.rms*0.35){onHit(cand.at,cand.dx);cand=null}
+        if(rms<cand.rms*0.35){onHit(cand.at);cand=null}
         else if(t-cand.at>120)cand=null;
       }
-      if(!cand&&S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prevRms*2.2&&t-lastHit>140){lastHit=t;cand={rms,at:t,dx:stereo?dirOf():null}}
-      // Voix : son qui dure, surtout entre 300 et 3400 Hz
-      aL.getFloatFrequencyData(fb);
-      let band=0,tot=0;for(let i=1;i<fb.length;i++){const e=10**(fb[i]/10);tot+=e;if(i>=b0&&i<=b1)band+=e}
-      const voiced=false&&rms>floor*3.5*k&&tot>0&&band/tot>0.55;
-      if(voiced){vRun++;vGap=0;lastVoice=t;lastSeen=t;if(stereo&&vRun%3===0)vDirs.push(dirOf())}
-      else if(++vGap>4){vRun=0;vDirs=[]}
-      if(vRun>=13&&t-lastVoiceReact>6000&&alive&&!asleep&&!following&&!soundReq){
-        lastVoiceReact=t;voiceReq={x:vDirs.length?vDirs.reduce((a,b)=>a+b,0)/vDirs.length:null};vRun=0;vDirs=[];
-      }
+      if(!cand&&S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prevRms*2.2&&t-lastHit>140){lastHit=t;cand={rms,at:t}}
+      // Niveaux par bande, pour que l'égaliseur des danses suive la musique
+      an.getFloatFrequencyData(fb);
       for(let b=0;b<8;b++){let m=-200;const a0=Math.round(2+b*b*1.6),a1=Math.round(2+(b+1)*(b+1)*1.6);for(let i=a0;i<a1&&i<fb.length;i++)m=Math.max(m,fb[i]);LEVELS[b]+=(clamp((m+90)/60,0,1)-LEVELS[b])*0.4}
-      if(!voiced&&!cand)floor=floor*0.995+Math.min(rms,floor*3)*0.005;   // bruit de fond
+      if(!cand)floor=floor*0.995+Math.min(rms,floor*3)*0.005;   // bruit de fond
       prevRms=rms;
     },20);
   }catch(e){$('#ear').textContent='Micro refusé : '+e.message}
 }
-// Endormi : 1 claquement (ou 2 si coché) le réveille.
-// Éveillé : 1 bruit = il se tourne vers lui ; 2 claquements rapprochés = il se rendort.
 // Claquements de mains : endormi, ça le réveille ; éveillé, ça l'endort.
 // 1 ou 2 claquements suffisent (ou exactement 2 si la case est cochée).
-function onHit(t,dx){
+function onHit(t){
   if(!alive||t<cooldown)return;
   claps++;F.blinkUntil=now()+90;clearTimeout(clapTimer);       // petit clignement : « j'ai entendu »
   clapTimer=setTimeout(()=>{
@@ -914,22 +797,6 @@ function onHit(t,dx){
     cooldown=now()+2500;
     if(asleep)wakeReq=true;else{sleepReq=true;moveId++}
   },650);
-}
-async function reactSound(){
-  const r=soundReq;soundReq=null;if(!r)return;
-  const dir=r.x===null?pick([-1,1])*rand(0.4,0.8):r.x;
-  E=1;F.openT=1.25;F.lx=F.lxT=Math.sign(dir)||1;F.lyT=-0.1;
-  await moveTo({pan:clamp(here('pan')+dir*0.6,-1,1),nod:here('nod')},{slow:2.2,min:0.3});
-  look(Math.sign(dir)*0.2,0);ignoreUntil=0;
-  await wait(rand(1200,2200));F.openT=1;
-}
-async function reactVoice(){
-  const r=voiceReq;voiceReq=null;if(!r)return;
-  F.openT=1.15;E=Math.max(E,0.6);
-  if(faceFresh()){ignoreUntil=0;await follow();F.openT=1;return}
-  if(r.x!==null){look(Math.sign(r.x)*0.8,0);await moveTo({pan:clamp(here('pan')+r.x*0.6,-1,1),nod:here('nod')},{slow:1.4,min:0.4})}
-  if(S.vision&&await seekFace(r.x))await follow();
-  F.openT=1;
 }
 
 /* =========================================================
