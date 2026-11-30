@@ -115,7 +115,7 @@ const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
 /* =========================================================
    RÉGLAGES (gardés sur le téléphone)
    ========================================================= */
-const DEF={games:true,boredSec:60,flipSpeed:300,flipTime:2,flipOften:false,spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
+const DEF={games:true,boredSec:60,flipSpeed:300,flipTime:2,flipOften:false,spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:60,line:52,lineShow:false,flip:false,
   invPan:false,invTilt:false,invNod:false,auto:true,vision:true,camMirror:false,camPrev:false,
   clap:true,clap2:false,clapSens:50};
 let S={...DEF};
@@ -203,7 +203,8 @@ function sendVel(){
   // téléphone monté dessus, face à l'avant : pitch du Ronin = haut/bas, roll = pencher la tête sur le côté
   send(joyFrame(vel.nod*(S.invNod?-1:1),vel.tilt*(S.invTilt?-1:1),vel.pan*(S.invPan?1:-1)));
 }
-setInterval(()=>{if(tx)sendVel()},100);
+let idleSent=0;
+setInterval(()=>{if(!tx)return;const moving=Math.abs(vel.pan)+Math.abs(vel.tilt)+Math.abs(vel.nod)>0.5;if(moving){idleSent=0;sendVel()}else if(idleSent<3){idleSent++;sendVel()}},100);
 function integrate(dt){for(const ax of AXES)pos[ax]+=vel[ax]*dt}
 function zero(){vel={pan:0,tilt:0,nod:0}}
 
@@ -265,8 +266,11 @@ function deadLine(){
   if(a===180)return{v:true,at:(1-p)*W};
   return{v:true,at:p*W};
 }
+let lastFrame=0;
 function render(){
-  const t=now(),e=0.06+0.3*E;
+  requestAnimationFrame(render);
+  const t=now();if(t-lastFrame<40)return;lastFrame=t;   // économie : ~25 images/s
+  const e=0.06+0.3*E;
   F.lx+=(F.lxT-F.lx)*e;F.ly+=(F.lyT-F.ly)*e;F.glow+=(F.glowT-F.glow)*0.05;
   const blink=t<F.blinkUntil;F.open+=((blink?0.06:F.openT)-F.open)*(blink?0.5:0.15);
   g.fillStyle='#000';g.fillRect(0,0,W,H);
@@ -308,7 +312,6 @@ function render(){
   if(S.lineShow&&!up&&!$('#panel').classList.contains('hide')){
     g.fillStyle='rgba(255,40,40,.8)';L.v?g.fillRect(L.at-1,0,2,H):g.fillRect(0,L.at-1,W,2);
   }
-  requestAnimationFrame(render);
 }
 let E=0.4;                                   // énergie / humeur, utilisée dès le premier rendu
 requestAnimationFrame(render);
@@ -537,19 +540,8 @@ async function gSpin(){look(pick([-1,1])*0.8,0);E=1;await spin(pick([-1,1]));loo
    ========================================================= */
 let GAME=null;                                   // {cells:Set("i,j")}
 ANIM.game=(t,u,v,d,px,py)=>{if(!GAME||!GRID)return false;const i=Math.round((px-GRID.ox)/GRID.step),j=Math.round((py-GRID.oy)/GRID.step);return GAME.cells.has(i+','+j)};
-// Lignes utilisables : on enlève la rangée de la ligne cassée et ses voisines, on garde le plus grand bloc
-function playRows(){
-  const R=GRID.rows,bad=new Set();if(GRID.lineRow>=0)for(const k of[-1,0,1])bad.add(GRID.lineRow+k);
-  let best=null,start=null;
-  for(let j=0;j<=R;j++){
-    const ok=j<R&&!bad.has(j);
-    if(ok&&start===null)start=j;
-    if(!ok&&start!==null){if(!best||j-1-start>best[1]-best[0])best=[start,j-1];start=null}
-  }
-  return best||[0,R-1];
-}
-// La tête suit doucement un point du jeu (x de -1 à 1)
-function headFollow(x){const goal=clamp(x*0.25,-1,1)*lim('pan');vel.pan+=(clamp((goal-pos.pan)*2,-200,200)-vel.pan)*0.3}
+// Les jeux utilisent toute la surface de l'écran (la ligne cassée fait juste une rangée sans points)
+const playRows=()=>[0,GRID.rows-1];
 
 async function playPong(){
   if(!GRID)return;const [r0,r1]=playRows(),C=GRID.cols,H=r1-r0+1;if(H<5)return;
@@ -568,10 +560,8 @@ async function playPong(){
     const c=new Set();
     for(let k=0;k<P;k++){c.add('0,'+Math.round(pl-P/2+k+0.5));c.add((C-1)+','+Math.round(pr-P/2+k+0.5))}
     c.add(Math.round(bx)+','+Math.round(by));
-    for(let j=r0;j<=r1;j+=2)c.add(Math.floor(C/2)+','+j);               // filet en pointillés
     GAME.cells=c;
-    headFollow((bx/C-0.5)*2);
-    await sleepMs(85);integrate(0.085);
+    await sleepMs(85);
   }
   zero();
 }
@@ -611,7 +601,7 @@ async function playTetris(){
     let p=pc,x=Math.floor(Wd/2)-1,y=-2,tries=0;
     while(JSON.stringify(p)!==JSON.stringify(best.p)&&tries++<4){p=rot(p);draw(p,x,y);await sleepMs(110)}
     p=best.p;
-    while(x!==best.x){x+=Math.sign(best.x-x);draw(p,x,y);headFollow(((x0+x)/GRID.cols-0.5)*2);await sleepMs(90);integrate(0.09)}
+    while(x!==best.x){x+=Math.sign(best.x-x);draw(p,x,y);await sleepMs(90)}
     while(y<best.y){y++;draw(p,x,y);await sleepMs(y<best.y-3?110:70)}
     p.forEach(([a,b])=>{if(y+b>=0)board[y+b][x+a]=1});
     const full=board.map((r,i)=>r.every(Boolean)?i:-1).filter(i=>i>=0);
@@ -619,7 +609,6 @@ async function playTetris(){
       for(let k=0;k<3;k++){full.forEach(i=>board[i].fill(0));draw();await sleepMs(90);full.forEach(i=>board[i].fill(1));draw();await sleepMs(90)}
       board=board.filter((r,i)=>!full.includes(i));while(board.length<Hh)board.unshift(Array(Wd).fill(0));
       E=Math.min(1,E+0.2);if(full.length>=2){F.wink=1;F.winkUntil=now()+400}
-      await moveTo({pan:here('pan'),tilt:pick([-1,1])*0.3,nod:here('nod')},{slow:1.5,min:0.4});await moveTo({pan:here('pan'),tilt:0,nod:here('nod')},{slow:1.5,min:0.4});
     }
     draw();
   }
@@ -629,10 +618,9 @@ async function playTetris(){
 const pending2=()=>!!gameReq||danceReq||spinReq||flipReq||followWanted();
 async function playGame(kind){
   kind=kind||pick(['pong','tetris']);
-  F.openT=1;look(0,0);await moveTo({pan:0,tilt:0,nod:0},{min:0.8});
+  F.openT=1;look(0,0);zero();                                     // la tête reste immobile pendant le jeu
   if(kind==='pong')await playPong();else await playTetris();
   F.anim=null;GAME=null;F.blinkUntil=now()+150;lastBored=now();
-  await moveTo({pan:0,tilt:0,nod:0},{min:0.8});
 }
 let lastBored=now(),lastSeen=now(),gameReq=null;
 
@@ -713,7 +701,7 @@ async function startEye(){
   const cg=cv.getContext('2d',{willReadFrequently:true});let prev=null,lastMoving=0;
   const mir=()=>S.camMirror?-1:1;
   setInterval(()=>{
-    if(!S.vision||v.readyState<2)return;
+    if(!S.vision||v.readyState<2||asleep||!alive)return;          // économie : rien pendant le sommeil
     const t=now();
     if(Math.abs(vel.pan)+Math.abs(vel.nod)+Math.abs(vel.tilt)>8)lastMoving=t;
     if(det){
@@ -729,7 +717,7 @@ async function startEye(){
       }
       prev=gr;
     }
-  },90);
+  },250);
   setInterval(()=>{
     v.classList.toggle('preview',S.camPrev&&!$('#panel').classList.contains('hide'));
     if($('#panel').classList.contains('hide'))return;
@@ -791,7 +779,7 @@ async function startEar(){
       }
       if(!cand&&S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prevRms*2.2&&t-lastHit>140){lastHit=t;cand={rms,at:t}}
       // Niveaux par bande, pour que l'égaliseur des danses suive la musique
-      an.getFloatFrequencyData(fb);
+      if(F.anim==='eq')an.getFloatFrequencyData(fb);else fb.fill(-200);
       for(let b=0;b<8;b++){let m=-200;const a0=Math.round(2+b*b*1.6),a1=Math.round(2+(b+1)*(b+1)*1.6);for(let i=a0;i<a1&&i<fb.length;i++)m=Math.max(m,fb[i]);LEVELS[b]+=(clamp((m+90)/60,0,1)-LEVELS[b])*0.4}
       if(!cand)floor=floor*0.995+Math.min(rms,floor*3)*0.005;   // bruit de fond
       prevRms=rms;
