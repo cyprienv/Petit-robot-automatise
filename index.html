@@ -26,6 +26,7 @@ input[type=range]{width:100%}
 </head>
 <body>
 <canvas id="c"></canvas>
+<video id="cam" muted playsinline autoplay style="position:fixed;left:0;bottom:0;width:4px;height:3px;opacity:.01;pointer-events:none"></video>
 <div id="corner" title="Réglages"></div>
 <div id="panel">
   <h2>Petit robot automatisé</h2>
@@ -45,6 +46,9 @@ input[type=range]{width:100%}
   <div class="chk"><input type="checkbox" id="invPan"><span>Inverser tourner</span></div>
   <div class="chk"><input type="checkbox" id="invTilt"><span>Inverser pencher</span></div>
   <div class="chk"><input type="checkbox" id="invNod"><span>Inverser hocher</span></div>
+  <div class="chk"><input type="checkbox" id="vision"><span>Suivre les gens avec la caméra</span></div>
+  <div class="chk"><input type="checkbox" id="camMirror"><span>Inverser le suivi gauche/droite</span></div>
+  <div id="eye" style="font-size:12px;color:#666;margin-top:6px">Caméra : pas encore démarrée</div>
   <div class="chk"><input type="checkbox" id="clap"><span>Réagir aux claquements de mains</span></div>
   <div class="chk"><input type="checkbox" id="clap2"><span>Exiger 2 claquements (sinon 1 ou 2)</span></div>
   <label>Sensibilité du micro <b id="vClapSens"></b></label><input id="clapSens" type="range" min="10" max="100" step="5">
@@ -58,14 +62,14 @@ const $=s=>document.querySelector(s);
 const c=$('#c'),x=c.getContext('2d');
 const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
 let asleep=false,wakeReq=false,sleepReq=false;
-const wait=ms=>new Promise(r=>{const t0=performance.now(),id=setInterval(()=>{if(performance.now()-t0>=ms||(ms>200&&(asleep?wakeReq:sleepReq))){clearInterval(id);r()}},30)});
+const wait=ms=>new Promise(r=>{const t0=performance.now(),id=setInterval(()=>{if(performance.now()-t0>=ms||(ms>200&&(asleep?wakeReq:(sleepReq||followWanted())))){clearInterval(id);r()}},30)});
 
 /* ---------- Réglages (gardés sur le téléphone) ---------- */
-const DEF={speed:300,amp:100,sleep:25,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false,clap:true,clapN:1,clapSens:50,auto:true};
+const DEF={speed:300,amp:100,sleep:25,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false,vision:true,camMirror:false,clap:true,clapN:1,clapSens:50,auto:true};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('robot')||'{}')}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot',JSON.stringify(S))}catch(_){}};
 for(const k of['speed','amp','sleep','bright','line','clapSens']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
-for(const k of['lineV','lineShow','invPan','invTilt','invNod','clap','auto']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
+for(const k of['lineV','lineShow','invPan','invTilt','invNod','clap','auto','vision','camMirror']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
 
 /* ---------- Protocole DJI (décodé depuis la capture) ---------- */
 function crc8(d){let c=0x77;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8C:c>>1}return c}
@@ -260,6 +264,7 @@ async function lifeLoop(){
     await wake();
     const n=S.auto?Math.round(rand(5,10)):Infinity;
     for(let i=0;i<n&&alive&&!sleepReq;i++){
+      if(followWanted()){await follow();i--;continue}
       drift();
       const g=E<0.3?pick([gestureDreamy,gestureDreamy,gestureScan,gestureTurn,gestureStare])
              :E>0.75?pick([gestureHop,gestureHop,gestureTurn,gestureYes,gestureNod,gestureTilt])
@@ -273,10 +278,82 @@ async function lifeLoop(){
 async function stopLife(){alive=false;asleep=false;wakeReq=sleepReq=false;await still();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);$('#life').textContent='Démarrer la vie du robot'}
 $('#life').addEventListener('click',async()=>{
   if(alive){await stopLife();return}
-  alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();startEar();
+  alive=true;$('#life').textContent='Arrêter la vie du robot';keepAwake();startEar();startEye();
   $('#panel').classList.add('hide');lifeLoop();
 });
 $('#home').addEventListener('click',async()=>{alive=false;$('#life').textContent='Démarrer la vie du robot';await moveTo({pan:0,tilt:0,nod:0},1.5);F.mood='normal';look(0,0)});
+
+/* ---------- Vue : la caméra frontale suit les visages ---------- */
+// target : position de la personne, x de -1 (gauche de l'écran) à 1 (droite), y de -1 (haut) à 1 (bas)
+let target=null,following=false,ignoreUntil=0,eyeOn=false,eyeMode='',lastMoving=0;
+function followWanted(){return S.vision&&alive&&!asleep&&!following&&!sleepReq&&target&&performance.now()-target.at<300&&performance.now()>ignoreUntil}
+async function startEye(){
+  if(eyeOn||!S.vision)return;eyeOn=true;
+  const v=$('#cam'),es=m=>$('#eye').textContent='Caméra : '+m;
+  try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:15}},audio:false});await v.play()}
+  catch(e){es('refusée ('+e.message+')');eyeOn=false;return}
+  let det=null;
+  try{
+    es('chargement du détecteur de visages…');
+    const V='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const mp=await import(V+'/vision_bundle.mjs');
+    const fs=await mp.FilesetResolver.forVisionTasks(V+'/wasm');
+    det=await mp.FaceDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:'GPU'},runningMode:'VIDEO',minDetectionConfidence:0.5});
+    eyeMode='visages';es('suit les visages');
+  }catch(e){eyeMode='mouvement';es('détecteur indisponible, il se tourne vers ce qui bouge')}
+  // Repli sans modèle : différence entre deux images (seulement quand la tête est immobile)
+  const cv=document.createElement('canvas');cv.width=64;cv.height=48;const cx2=cv.getContext('2d',{willReadFrequently:true});let prevF=null;
+  const mir=()=>S.camMirror?-1:1;
+  setInterval(()=>{
+    if(!S.vision||v.readyState<2)return;
+    const now=performance.now();
+    if(Math.abs(vel.pan)+Math.abs(vel.nod)+Math.abs(vel.tilt)>8)lastMoving=now;
+    if(det){
+      let r;try{r=det.detectForVideo(v,now)}catch(_){return}
+      const d=(r.detections||[]).map(x=>x.boundingBox).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+      if(d){const nx=(d.originX+d.width/2)/v.videoWidth,ny=(d.originY+d.height/2)/v.videoHeight;target={x:-(nx-0.5)*2*mir(),y:(ny-0.5)*2,at:now}}
+    }else{
+      cx2.drawImage(v,0,0,64,48);const px=cx2.getImageData(0,0,64,48).data,g=new Uint8Array(64*48);
+      for(let i=0;i<g.length;i++)g[i]=(px[i*4]+px[i*4+1]+px[i*4+2])/3;
+      if(prevF&&now-lastMoving>500){
+        let n=0,sx=0,sy=0;for(let i=0;i<g.length;i++)if(Math.abs(g[i]-prevF[i])>28){n++;sx+=i%64;sy+=Math.floor(i/64)}
+        if(n>g.length*0.02&&n<g.length*0.5){target={x:-(sx/n/64-0.5)*2*mir(),y:(sy/n/48-0.5)*2,at:now,motion:true}}
+      }
+      prevF=g;
+    }
+  },90);
+}
+async function follow(){
+  following=true;moveId++;
+  const a=S.amp/100,sleep50=()=>new Promise(r=>setTimeout(r,50));
+  if(target.motion){                                // mode mouvement : un coup d'œil vers ce qui a bougé
+    const t=target;look(t.x*0.9,t.y*0.7);await sleep50();following=false;
+    await moveTo({pan:pos.pan/a+t.x*LIM.pan*0.45,nod:pos.nod/a-t.y*LIM.nod*0.5,slow:1.4},0.4);
+    look(t.x*0.2,t.y*0.2);await wait(rand(1500,3000));ignoreUntil=performance.now()+1500;return;
+  }
+  F.mood='normal';F.openT=1.15;E=Math.max(E,0.6);
+  const end=performance.now()+rand(5000,14000);let lost=0;
+  while(alive&&!sleepReq&&performance.now()<end){
+    const now=performance.now(),t=target;
+    if(!t||now-t.at>400){if(!lost)lost=now;if(now-lost>1500)break;vel.pan*=0.6;vel.nod*=0.6}
+    else{
+      lost=0;
+      const ex=Math.abs(t.x)<0.08?0:t.x,ey=Math.abs(t.y)<0.12?0:t.y,vm=Math.min(600,S.speed*1.3);
+      let vp=ex*vm,vn=-ey*vm*0.7;
+      if((pos.pan>=LIM.pan*a&&vp>0)||(pos.pan<=-LIM.pan*a&&vp<0))vp=0;
+      if((pos.nod>=LIM.nod*a&&vn>0)||(pos.nod<=-LIM.nod*a&&vn<0))vn=0;
+      vel.pan+=(vp-vel.pan)*0.35;vel.nod+=(vn-vel.nod)*0.35;vel.tilt=0;
+      look(t.x*0.6,t.y*0.6);
+    }
+    await sleep50();for(const ax in vel)pos[ax]+=vel[ax]*0.05;
+  }
+  vel={pan:0,tilt:0,nod:0};following=false;
+  ignoreUntil=performance.now()+rand(6000,12000);       // il se désintéresse un moment
+  if(!alive||sleepReq)return;
+  F.openT=1;F.blinkUntil=performance.now()+140;await wait(300);
+  const dir=pick([-1,1]);look(dir*0.8,0.2);
+  await moveTo({pan:pos.pan/a+dir*rand(0.3,0.6)*LIM.pan,nod:0,slow:0.6});look(0,0);
+}
 
 /* ---------- Oreille : détection des claquements de mains ---------- */
 let earOn=false,claps=0,clapTimer=null,lastClap=0,cooldown=0;
