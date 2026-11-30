@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Petit robot – test Ronin</title>
+<title>Petit robot – test Ronin v2</title>
 <style>
 :root{--bg:#000;--ink:#fff;--dim:#888;--line:#333}
 *{box-sizing:border-box}
@@ -24,7 +24,7 @@ input[type=range]{width:100%}
 </style>
 </head>
 <body>
-<h1>Petit robot · test Ronin‑S</h1>
+<h1>Petit robot · test Ronin‑S <small>v2</small></h1>
 <p>Ferme l'app DJI Ronin avant (le Ronin n'accepte qu'une connexion à la fois). Garde une main près du Ronin.</p>
 <button id="connect">Connecter le Ronin</button>
 <div id="status">Pas connecté</div>
@@ -54,11 +54,12 @@ const log=m=>{logEl.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+log
 function crc8(d){let c=0x77;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8C:c>>1}return c}
 function crc16(d){let c=0x3692;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8408:c>>1}return c}
 let seq=0x2000+Math.floor(Math.random()*0x1000);
-function frame(set,id,payload){
+function frame(set,id,payload,rcv=0x04,type=0x40){
+  payload=payload||new Uint8Array(0);
   const n=13+payload.length,f=new Uint8Array(n);
   f[0]=0x55;f[1]=n&0xff;f[2]=((n>>8)&0x03)|0x04;f[3]=crc8(f.subarray(0,3));
-  f[4]=0x02;f[5]=0x04;f[6]=seq&0xff;f[7]=(seq>>8)&0xff;seq=(seq+1)&0xffff;
-  f[8]=0x40;f[9]=set;f[10]=id;f.set(payload,11);
+  f[4]=0x02;f[5]=rcv;f[6]=seq&0xff;f[7]=(seq>>8)&0xff;seq=(seq+1)&0xffff;
+  f[8]=type;f[9]=set;f[10]=id;f.set(payload,11);
   const c=crc16(f.subarray(0,n-2));f[n-2]=c&0xff;f[n-1]=c>>8;return f;
 }
 // Commande joystick : pitch, roll, yaw (1024 = neutre), puis 00 00 02
@@ -69,6 +70,21 @@ function joy(pitch,yaw){
   return frame(0x04,0x01,p);
 }
 
+const hex=h=>new Uint8Array(h.match(/../g).map(x=>parseInt(x,16)));
+const HB12=hex('1051010000000c00005000f1036624c01d00001c');
+function heartbeat(){send(frame(0x00,0x0e,hex('00'),0xe5,0x80));send(frame(0x04,0x12,HB12,0xe5,0x00))}
+async function handshake(){
+  heartbeat();
+  for(const r of[0x04,0x04])await send(frame(0x00,0x01,null,r));
+  await send(frame(0x0d,0x01,new Uint8Array(9),0xe5));
+  await send(frame(0x07,0x0e,null,0x27));
+  await send(frame(0x00,0x01,null,0x04));
+  await send(frame(0x00,0x32,hex('11'),0xe5));
+  await send(frame(0x00,0x32,hex('11'),0xe5));
+  for(const r of[0x24,0x44,0x64,0xe5,0xc5])await send(frame(0x00,0x01,null,r));
+  await send(frame(0x0d,0x01,new Uint8Array(9),0xe5));
+}
+let hbTimer=null;
 // --- Bluetooth ---
 let dev=null,tx=null,busy=Promise.resolve(),rx=0;
 async function send(f){
@@ -84,12 +100,13 @@ $('#connect').addEventListener('click',async()=>{
   try{
     dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[0xfff0]});
     $('#status').textContent='Connexion à '+(dev.name||'appareil')+'…';
-    dev.addEventListener('gattserverdisconnected',()=>{tx=null;setUI(false);$('#status').textContent='Déconnecté';log('Déconnecté')});
+    dev.addEventListener('gattserverdisconnected',()=>{tx=null;clearInterval(hbTimer);setUI(false);$('#status').textContent='Déconnecté';log('Déconnecté')});
     const srv=await(await dev.gatt.connect()).getPrimaryService(0xfff0);
     tx=await srv.getCharacteristic(0xfff5);
     const nt=await srv.getCharacteristic(0xfff4);
-    nt.addEventListener('characteristicvaluechanged',()=>{rx++;if(rx%25===1)$('#status').textContent='Connecté à '+(dev.name||'Ronin')+' · '+rx+' messages reçus'});
+    nt.addEventListener('characteristicvaluechanged',e=>{rx++;const b=new Uint8Array(e.target.value.buffer);if(rx<=6||b[9]===4&&b[10]===1)log('Reçu : '+[...b].map(x=>x.toString(16).padStart(2,'0')).join(''));if(rx%25===1)$('#status').textContent='Connecté à '+(dev.name||'Ronin')+' · '+rx+' messages reçus'});
     await nt.startNotifications();
+    await handshake();hbTimer=setInterval(heartbeat,1000);log('Poignée de main envoyée, signal de présence toutes les secondes.');
     setUI(true);$('#status').textContent='Connecté à '+(dev.name||'Ronin');log('Connecté. Service FFF0, écriture FFF5, réception FFF4.');
   }catch(e){$('#status').textContent='Échec : '+e.message;log('Échec : '+e.message)}
 });
@@ -98,7 +115,7 @@ $('#connect').addEventListener('click',async()=>{
 const speed=()=>+$('#speed').value;
 $('#speed').addEventListener('input',()=>$('#sv').textContent=speed());
 let timer=null,cur=[0,0];
-function hold(p,y){cur=[p,y];clearInterval(timer);const go=()=>send(joy(cur[0]*speed(),cur[1]*speed()));go();timer=setInterval(go,200)}
+function hold(p,y){if(cur[0]!==p||cur[1]!==y||!timer)log('Envoi : '+[...joy(p*speed(),y*speed())].map(x=>x.toString(16).padStart(2,'0')).join(''));cur=[p,y];clearInterval(timer);const go=()=>send(joy(cur[0]*speed(),cur[1]*speed()));go();timer=setInterval(go,200)}
 async function stopAll(){clearInterval(timer);timer=null;cur=[0,0];for(let i=0;i<3;i++)await send(joy(0,0))}
 
 document.querySelectorAll('.pad button[data-p]').forEach(b=>{
