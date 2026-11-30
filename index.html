@@ -41,6 +41,12 @@ label.c input{width:20px;height:20px;flex:none}
   <button id="danceBtn">Faire une danse</button>
   <div class="st" id="st">Pas connecté · le visage marche quand même, pour tester</div>
 
+  <h3>Télécommande</h3>
+  <label class="c"><input type="checkbox" id="remote"><span>Autoriser la télécommande (il faut internet)</span></label>
+  <div id="qr" style="background:#fff;padding:8px;border-radius:8px;width:max-content;margin-top:10px;display:none"></div>
+  <div class="st" id="rem">Télécommande : désactivée</div>
+  <label class="r">Retour en automatique après (s) <b id="v-remoteIdle"></b></label><input id="remoteIdle" type="range" min="5" max="120" step="5">
+
   <h3>Écran</h3>
   <label class="c"><input type="checkbox" id="flip"><span>Paysage inversé (si l'image est à l'envers sur le support)</span></label>
   <label class="r">Position de la ligne cassée <b id="v-line"></b></label><input id="line" type="range" min="0" max="100" step="0.5">
@@ -104,19 +110,19 @@ const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
 /* =========================================================
    RÉGLAGES (gardés sur le téléphone)
    ========================================================= */
-const DEF={spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
+const DEF={remote:true,remoteIdle:20,remoteCode:'',spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
   invPan:false,invTilt:false,invNod:false,auto:true,vision:true,camMirror:false,camPrev:false,
   clap:true,clap2:false,voice:true,soundMirror:false,clapSens:50};
 let S={...DEF};
 try{const saved=JSON.parse(localStorage.getItem('robot2')||'{}');S={...DEF,...saved}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot2',JSON.stringify(S))}catch(_){}};
-for(const k of['speed','amp','awake','sleep','bright','line','clapSens','danceOften','bpm','spinTime','spinSpeed']){
+for(const k of['speed','amp','awake','sleep','bright','line','clapSens','danceOften','bpm','spinTime','spinSpeed','remoteIdle']){
   const el=$('#'+k),out=$('#v-'+k);el.value=S[k];out.textContent=S[k];
   el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()});
 }
-for(const k of['lineShow','flip','invPan','invTilt','invNod','auto','vision','camMirror','camPrev','clap','clap2','voice','soundMirror','spinOften']){
+for(const k of['lineShow','flip','invPan','invTilt','invNod','auto','vision','camMirror','camPrev','clap','clap2','voice','soundMirror','spinOften','remote']){
   const el=$('#'+k);el.checked=S[k];
-  el.addEventListener('change',()=>{S[k]=el.checked;save();if(k==='flip')lockOrientation()});
+  el.addEventListener('change',()=>{S[k]=el.checked;save();if(k==='flip')lockOrientation();if(k==='remote')startRemote()});
 }
 
 /* =========================================================
@@ -269,23 +275,23 @@ function render(){
   const cols=Math.floor(W/step),rows=Math.floor(H/step);
   const ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
   const L=deadLine(),band=step*0.75;
-  // Yeux : une seule colonne de points, aussi hauts que les anciens yeux
+  // Yeux : 3 colonnes de points, aussi hauts que les anciens yeux
   const gap=Math.round(Math.min(W*0.2,H*0.5)/step)*step,fullH=Math.min(H*0.3,W*0.2);
   let baseX=W/2,baseY=H/2;
   // ligne cassée horizontale : si l'œil tient d'un côté, on le décale ; sinon la ligne fait juste un trou
   if(!L.v&&Math.abs(L.at-baseY)<fullH+step){const up=L.at-step,down=H-L.at-step;
     if(Math.max(up,down)>2*fullH+step)baseY=up>down?L.at-step-fullH:L.at+step+fullH}
   // ligne cassée verticale : on décale le visage pour qu'aucune colonne d'œil ne tombe dessus
-  if(L.v)for(const sx of[-1,1])if(Math.abs(baseX+sx*gap-L.at)<1.2*step)baseX+=(L.at<baseX+sx*gap?1:-1)*1.6*step;
+  if(L.v)for(const sx of[-1,1])if(Math.abs(baseX+sx*gap-L.at)<2.2*step)baseX+=(L.at<baseX+sx*gap?1:-1)*2.6*step;
   const cx=baseX+F.lx*W*0.12,cy=baseY+F.ly*H*0.1;
   const wk=t<F.winkUntil?F.wink:0;
   const half=Math.max(0,Math.round(fullH*F.open/step));    // demi-hauteur en points
   const eyes=[{x:cx-gap,side:-1,mood:wk===-1?'happy':F.mood},{x:cx+gap,side:1,mood:wk===1?'happy':F.mood}];
   const eyeDot=(di,dj,ey)=>{
-    if(ey.mood==='sleep')return dj===2&&Math.abs(di)<=1;                                   // fermé : petit trait
+    if(ey.mood==='sleep')return dj===2&&Math.abs(di)<=2;                                   // fermé : petit trait
     if(ey.mood==='happy')return Math.abs(di)<=2&&dj===Math.abs(di)-1;                        // clin d'œil : ^
     const h=ey.mood==='curious'?Math.round(half*(ey.side<0?1.2:0.8)):half;                  // curieux : un œil plus grand
-    return di===0&&Math.abs(dj)<=h;
+    return Math.abs(di)<=1&&Math.abs(dj)<=h-(Math.abs(di)===1&&h>2?1:0);   // 3 colonnes, coins arrondis
   };
   g.fillStyle=`rgba(255,255,255,${S.bright/100*F.glow})`;
   const r=step*0.32;
@@ -312,7 +318,7 @@ requestAnimationFrame(render);
 let alive=false,asleep=false,following=false;
 let wakeReq=false,sleepReq=false,soundReq=null,voiceReq=null;
 // Attente qui s'interrompt dès que quelque chose demande son attention
-function pending(){return asleep?wakeReq:(sleepReq||danceReq||spinReq||!!soundReq||!!voiceReq||followWanted())}
+function pending(){return asleep?(wakeReq||manual):(sleepReq||manual||danceReq||spinReq||!!soundReq||!!voiceReq||followWanted())}
 function wait(ms){return new Promise(r=>{const t0=now(),id=setInterval(()=>{if(now()-t0>=ms||(ms>200&&pending())){clearInterval(id);r()}},30)})}
 
 // Humeur : 0 = dans la lune (lent, paupières lourdes), 1 = alerte (rapide, grands yeux)
@@ -383,7 +389,7 @@ async function sleepPhase(){
   await moveTo({pan:0,tilt:0,nod:-0.8},{min:2.5});            // tête baissée
   F.mood='sleep';F.openT=1;asleep=true;sleepReq=false;
   const end=now()+S.sleep*1000;
-  while(alive&&!wakeReq&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
+  while(alive&&!wakeReq&&!manual&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
   F.glowT=1;asleep=false;
 }
 async function wake(){
@@ -478,6 +484,74 @@ $('#spinBtn').addEventListener('click',async()=>{if(!alive)await startLife();$('
 $('#recBtn').addEventListener('click',()=>recenter());
 async function gSpin(){look(pick([-1,1])*0.8,0);E=1;await spin(pick([-1,1]));look(0,0)}
 
+
+/* =========================================================
+   TÉLÉCOMMANDE (un autre téléphone, via internet)
+   Les messages passent par un relais public (MQTT). Le code secret
+   sert de canal privé entre le robot et la télécommande.
+   ========================================================= */
+let manual=false,lastRemote=0,joyCmd={pan:0,nod:0,tilt:0,at:0},mq=null,remoteOn=false;
+const remoteCode=()=>{if(!S.remoteCode){const a='abcdefghjkmnpqrstuvwxyz23456789';S.remoteCode=Array.from({length:8},()=>a[Math.floor(Math.random()*a.length)]).join('');save()}return S.remoteCode};
+const remoteURL=()=>new URL('remote.html#'+remoteCode(),location.href).href;
+function loadScript(src){return new Promise((ok,ko)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>ko(new Error('chargement impossible : '+src));document.head.appendChild(e)})}
+async function showQR(){
+  const box=$('#qr');if(!S.remote){box.style.display='none';return}
+  try{if(!window.QRCode)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js');
+    box.innerHTML='';new QRCode(box,{text:remoteURL(),width:150,height:150});box.style.display='block'}catch(_){}
+}
+async function startRemote(){
+  showQR();
+  if(remoteOn||!S.remote)return;remoteOn=true;
+  const rs=m=>$('#rem').textContent='Télécommande : '+m;
+  try{
+    if(!window.mqtt)await loadScript('https://unpkg.com/mqtt@5/dist/mqtt.min.js');
+    const base='petitrobot/'+remoteCode();
+    mq=mqtt.connect('wss://broker.hivemq.com:8884/mqtt',{clientId:'robot-'+Math.random().toString(16).slice(2),reconnectPeriod:3000});
+    mq.on('connect',()=>{mq.subscribe(base+'/cmd');rs('prête · scanne le QR code avec l’autre téléphone')});
+    mq.on('offline',()=>rs('hors ligne (pas d’internet ?)'));
+    mq.on('message',(_,buf)=>{let m;try{m=JSON.parse(buf.toString())}catch(_){return}onRemote(m)});
+    setInterval(()=>{if(mq&&mq.connected)mq.publish(base+'/state',JSON.stringify({mode:manual?'manuel':'auto',asleep,ronin:!!tx,alive}))},1500);
+  }catch(e){rs('indisponible ('+e.message+')');remoteOn=false}
+}
+function onRemote(m){
+  if(!alive&&m.t!=='start')return;
+  if(m.t==='start'){if(!alive)startLife();return}
+  if(m.t==='auto'){manual=false;return}
+  lastRemote=now();
+  if(m.t==='sleep'){manual=false;if(!asleep){sleepReq=true;moveId++}return}
+  if(m.t==='wake'){if(asleep)wakeReq=true;return}
+  if(asleep)wakeReq=true;
+  manual=true;
+  if(m.t==='joy')joyCmd={pan:clamp(+m.pan||0,-1,1),nod:clamp(+m.nod||0,-1,1),tilt:clamp(+m.tilt||0,-1,1),at:now()};
+  else remoteQueue.push(m);
+}
+const remoteQueue=[];
+// Mode manuel : il obéit à la télécommande, puis repasse en automatique si on ne touche plus à rien
+async function manualMode(){
+  F.mood='normal';F.openT=1.1;F.anim=null;
+  while(alive&&manual&&!sleepReq){
+    if(now()-lastRemote>S.remoteIdle*1000){manual=false;break}
+    const m=remoteQueue.shift();
+    if(m){
+      if(m.t==='dance')await dance();
+      else if(m.t==='spin')await spin(m.dir||1);
+      else if(m.t==='recenter')await recenter();
+      else if(m.t==='wink'){F.wink=pick([-1,1]);F.winkUntil=now()+500}
+      else if(m.t==='blink'){F.blinkUntil=now()+150}
+      else if(m.t==='mood'){F.anim=null;F.mood=m.m==='curious'?'curious':'normal';F.openT=m.m==='big'?1.3:m.m==='tired'?0.5:1.1}
+      else if(m.t==='anim'){F.anim=m.a&&ANIM[m.a]?m.a:null;F.animT0=now()}
+      continue;
+    }
+    const j=now()-joyCmd.at<400?joyCmd:{pan:0,nod:0,tilt:0};   // si les messages s'arrêtent, il s'arrête
+    const vm=Math.min(640,S.speed*1.6);
+    for(const ax of AXES)vel[ax]+=((j[ax]||0)*vm-vel[ax])*0.4;
+    if(Math.abs(j.pan)+Math.abs(j.nod)>0.05)look(j.pan*0.9,-j.nod*0.8);else look(F.lxT*0.95,F.lyT*0.95);
+    await sleepMs(50);integrate(0.05);
+  }
+  zero();F.anim=null;F.openT=1;
+  if(alive&&!sleepReq){F.blinkUntil=now()+150;await moveTo({pan:0,tilt:0,nod:0},{min:1.2});await recenter()}
+}
+
 /* =========================================================
    BOUCLE DE VIE
    ========================================================= */
@@ -486,9 +560,10 @@ async function lifeLoop(){
   while(alive){
     if(!first){await sleepPhase();if(!alive)break;await wake()}
     first=false;
-    if(alive&&!sleepReq)await greet();
+    if(alive&&!sleepReq&&!manual)await greet();
     let nG=0;const until=S.auto?now()+S.awake*60000*rand(0.8,1.2):Infinity;
     while(alive&&!sleepReq&&now()<until){
+      if(manual){await manualMode();continue}
       if(soundReq){await reactSound();continue}
       if(voiceReq){await reactVoice();continue}
       if(danceReq){danceReq=false;await dance();continue}
@@ -504,7 +579,7 @@ async function lifeLoop(){
 }
 async function startLife(){
   alive=true;$('#life').textContent='Arrêter la vie du robot';
-  $('#panel').classList.add('hide');goFullscreen();startEar();startEye();lifeLoop();
+  $('#panel').classList.add('hide');goFullscreen();startEar();startEye();startRemote();lifeLoop();
 }
 async function stopLife(){
   alive=false;F.anim=null;dancing=false;danceReq=false;spinReq=false;asleep=false;wakeReq=sleepReq=false;soundReq=voiceReq=null;following=false;
@@ -708,9 +783,10 @@ c.addEventListener('pointerdown',e=>{
   if(t-lastTap<350&&Math.hypot(e.clientX-tapX,e.clientY-tapY)<60){lastTap=0;stopLife();$('#panel').classList.remove('hide');return}
   lastTap=t;tapX=e.clientX;tapY=e.clientY;
 });
-$('#corner').addEventListener('click',()=>$('#panel').classList.remove('hide'));
+$('#corner').addEventListener('click',()=>{$('#panel').classList.remove('hide');showQR()});
 $('#close').addEventListener('click',()=>$('#panel').classList.add('hide'));
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+startRemote();                     // la télécommande peut aussi démarrer le robot
 }
 </script>
 </body>

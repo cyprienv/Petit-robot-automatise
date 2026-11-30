@@ -1,7 +1,7 @@
 {
   "name": "Petit robot automatisé",
   "short_name": "Petit robot",
-  "start_url": "robot.html",
+  "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "landscape",
