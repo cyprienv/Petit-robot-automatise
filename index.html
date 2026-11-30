@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Petit robot – test Ronin v2</title>
+<title>Petit robot – test Ronin v3</title>
 <style>
 :root{--bg:#000;--ink:#fff;--dim:#888;--line:#333}
 *{box-sizing:border-box}
@@ -24,7 +24,7 @@ input[type=range]{width:100%}
 </style>
 </head>
 <body>
-<h1>Petit robot · test Ronin‑S <small>v2</small></h1>
+<h1>Petit robot · test Ronin‑S <small>v3</small></h1>
 <p>Ferme l'app DJI Ronin avant (le Ronin n'accepte qu'une connexion à la fois). Garde une main près du Ronin.</p>
 <button id="connect">Connecter le Ronin</button>
 <div id="status">Pas connecté</div>
@@ -38,6 +38,10 @@ input[type=range]{width:100%}
 <label for="speed">Vitesse : <b id="sv">300</b></label>
 <input id="speed" type="range" min="50" max="600" step="10" value="300">
 
+<div class="row">
+  <button data-r="-1" class="roll" disabled>↺ Roulis</button>
+  <button data-r="1" class="roll" disabled>Roulis ↻</button>
+</div>
 <div class="row">
   <button id="demo" disabled>Séquence « regard »</button>
 </div>
@@ -63,10 +67,10 @@ function frame(set,id,payload,rcv=0x04,type=0x40){
   const c=crc16(f.subarray(0,n-2));f[n-2]=c&0xff;f[n-1]=c>>8;return f;
 }
 // Commande joystick : pitch, roll, yaw (1024 = neutre), puis 00 00 02
-function joy(pitch,yaw){
+function joy(pitch,yaw,roll=0){
   const p=new Uint8Array(9),v=new DataView(p.buffer);
   const cl=x=>Math.max(364,Math.min(1684,Math.round(1024+x)));
-  v.setUint16(0,cl(pitch),true);v.setUint16(2,1024,true);v.setUint16(4,cl(yaw),true);p[8]=0x02;
+  v.setUint16(0,cl(pitch),true);v.setUint16(2,cl(roll),true);v.setUint16(4,cl(yaw),true);p[8]=0x02;
   return frame(0x04,0x01,p);
 }
 
@@ -92,7 +96,7 @@ async function send(f){
   busy=busy.then(async()=>{for(let i=0;i<f.length;i+=20)await tx.writeValueWithoutResponse(f.slice(i,i+20))}).catch(e=>log('Erreur envoi : '+e.message));
   return busy;
 }
-function setUI(on){document.querySelectorAll('.pad button,#demo').forEach(b=>b.disabled=!on);$('#connect').textContent=on?'Déconnecter':'Connecter le Ronin'}
+function setUI(on){document.querySelectorAll('.pad button,#demo,.roll').forEach(b=>b.disabled=!on);$('#connect').textContent=on?'Déconnecter':'Connecter le Ronin'}
 
 $('#connect').addEventListener('click',async()=>{
   if(dev&&dev.gatt.connected){await stopAll();dev.gatt.disconnect();return}
@@ -114,13 +118,19 @@ $('#connect').addEventListener('click',async()=>{
 // --- Commandes ---
 const speed=()=>+$('#speed').value;
 $('#speed').addEventListener('input',()=>$('#sv').textContent=speed());
-let timer=null,cur=[0,0];
-function hold(p,y){if(cur[0]!==p||cur[1]!==y||!timer)log('Envoi : '+[...joy(p*speed(),y*speed())].map(x=>x.toString(16).padStart(2,'0')).join(''));cur=[p,y];clearInterval(timer);const go=()=>send(joy(cur[0]*speed(),cur[1]*speed()));go();timer=setInterval(go,200)}
-async function stopAll(){clearInterval(timer);timer=null;cur=[0,0];for(let i=0;i<3;i++)await send(joy(0,0))}
+let timer=null,cur=[0,0,0];
+function hold(p,y,r=0){cur=[p,y,r];clearInterval(timer);const go=()=>send(joy(cur[0]*speed(),cur[1]*speed(),cur[2]*speed()));go();timer=setInterval(go,200)}
+async function stopAll(){clearInterval(timer);timer=null;cur=[0,0,0];for(let i=0;i<3;i++)await send(joy(0,0))}
 
 document.querySelectorAll('.pad button[data-p]').forEach(b=>{
   const p=+b.dataset.p,y=+b.dataset.y;
   b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('on');hold(p,y);log('Mouvement '+b.textContent)});
+  const up=()=>{if(!b.classList.contains('on'))return;b.classList.remove('on');stopAll()};
+  b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);
+});
+document.querySelectorAll('.roll').forEach(b=>{
+  const r=+b.dataset.r;
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('on');hold(0,0,r);log('Roulis '+(r>0?'droite':'gauche'))});
   const up=()=>{if(!b.classList.contains('on'))return;b.classList.remove('on');stopAll()};
   b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);
 });
