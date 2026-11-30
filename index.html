@@ -80,7 +80,7 @@ label.c input{width:20px;height:20px;flex:none}
   <button id="recBtn">Recentrer le Ronin</button>
 
   <h3>Sommeil</h3>
-  <label class="c"><input type="checkbox" id="auto"><span>Se rendort de temps en temps</span></label>
+  <label class="c"><input type="checkbox" id="auto"><span>Se réveille et se rendort aussi tout seul</span></label>
   <label class="r">Durée éveillé (min) <b id="v-awake"></b></label><input id="awake" type="range" min="1" max="20" step="1">
   <label class="r">Durée du sommeil (s) <b id="v-sleep"></b></label><input id="sleep" type="range" min="5" max="120" step="5">
 
@@ -89,6 +89,13 @@ label.c input{width:20px;height:20px;flex:none}
   <label class="c"><input type="checkbox" id="camMirror"><span>Inverser le suivi gauche/droite</span></label>
   <label class="c"><input type="checkbox" id="camPrev"><span>Aperçu de la caméra (pour vérifier)</span></label>
   <div class="st" id="eye">Caméra : pas encore démarrée</div>
+
+  <h3>Claquements de mains</h3>
+  <label class="c"><input type="checkbox" id="clap"><span>Réagir aux claquements</span></label>
+  <label class="c"><input type="checkbox" id="clap2"><span>Exiger 2 claquements (sinon 1 ou 2)</span></label>
+  <label class="r">Sensibilité du micro <b id="v-clapSens"></b></label><input id="clapSens" type="range" min="10" max="100" step="5">
+  <p class="hint">Endormi : un claquement le réveille. Éveillé : un claquement l'endort. Il cligne des yeux quand il t'entend.</p>
+  <div class="st" id="ear">Micro : pas encore démarré</div>
 
   <button id="close">Fermer le panneau</button>
 </div>
@@ -110,15 +117,15 @@ const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
    ========================================================= */
 const DEF={games:true,boredSec:60,flipSpeed:300,flipTime:2,flipOften:false,remote:false,remoteIdle:20,remoteCode:'',spinTime:5,spinSpeed:450,spinOften:true,danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
   invPan:false,invTilt:false,invNod:false,auto:true,vision:true,camMirror:false,camPrev:false,
-  clap:true,clap2:false,voice:true,soundMirror:false,clapSens:50};
+  clap:true,clap2:false,voice:false,soundMirror:false,clapSens:50};
 let S={...DEF};
 try{const saved=JSON.parse(localStorage.getItem('robot2')||'{}');S={...DEF,...saved}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot2',JSON.stringify(S))}catch(_){}};
-for(const k of['speed','amp','awake','sleep','bright','line','danceOften','bpm','spinTime','spinSpeed','flipSpeed','flipTime','boredSec']){
+for(const k of['speed','amp','awake','sleep','bright','line','clapSens','danceOften','bpm','spinTime','spinSpeed','flipSpeed','flipTime','boredSec']){
   const el=$('#'+k),out=$('#v-'+k);el.value=S[k];out.textContent=S[k];
   el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()});
 }
-for(const k of['lineShow','flip','invPan','invTilt','invNod','auto','vision','camMirror','camPrev','spinOften','flipOften','games']){
+for(const k of['lineShow','flip','invPan','invTilt','invNod','auto','vision','camMirror','camPrev','clap','clap2','spinOften','flipOften','games']){
   const el=$('#'+k);el.checked=S[k];
   el.addEventListener('change',()=>{S[k]=el.checked;save();if(k==='flip')lockOrientation();if(k==='remote')startRemote()});
 }
@@ -413,8 +420,7 @@ async function sleepPhase(){
   await moveTo({pan:0,tilt:pick([-0.6,0.6]),nod:0},{min:2.5});   // s'endort la tête penchée sur le côté
   F.mood='sleep';F.openT=1;asleep=true;sleepReq=false;
   const end=now()+S.sleep*1000;
-  // sans micro, il se réveille toujours tout seul au bout du temps de sommeil
-  while(alive&&!wakeReq&&!manual&&now()<end){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
+  while(alive&&!wakeReq&&!manual&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
   F.glowT=1;asleep=false;
 }
 async function wake(){
@@ -743,7 +749,7 @@ async function lifeLoop(){
 }
 async function startLife(){
   alive=true;$('#life').textContent='Arrêter la vie du robot';
-  $('#panel').classList.add('hide');goFullscreen();startEye();lifeLoop();                 // micro retiré : il ne réagit plus aux sons
+  $('#panel').classList.add('hide');goFullscreen();startEar();startEye();lifeLoop();      // micro : seulement les claquements de mains
 }
 async function stopLife(){
   alive=false;F.anim=null;GAME=null;gameReq=null;F.upside=false;dancing=false;danceReq=false;spinReq=false;flipReq=false;asleep=false;wakeReq=sleepReq=false;soundReq=voiceReq=null;following=false;
@@ -854,7 +860,7 @@ async function follow(){
    ========================================================= */
 let earOn=false,claps=0,clapTimer=null,cooldown=0,lastVoice=0;
 async function startEar(){
-  if(earOn||!(S.clap||S.voice))return;
+  if(earOn||!S.clap)return;
   try{
     const ms=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}}});
     const ac=new AudioContext();await ac.resume();
@@ -872,7 +878,7 @@ async function startEar(){
     setInterval(()=>{
       aL.getFloatTimeDomainData(L);aR.getFloatTimeDomainData(R);
       let pk=0,sum=0,diff=0;for(let i=0;i<1024;i++){const a=Math.abs(L[i]);if(a>pk)pk=a;sum+=L[i]*L[i];diff+=Math.abs(L[i]-R[i])}
-      if(stereo===null&&sum>0.01){stereo=nch>1&&diff>1;$('#ear').textContent='Micro : à l’écoute ('+(stereo?'stéréo, il sait d’où vient le son':'mono, pas de direction')+')'}
+      if(stereo===null&&sum>0.01){stereo=nch>1&&diff>1;$('#ear').textContent='Micro : à l’écoute des claquements'}
       const rms=Math.sqrt(sum/1024),t=now(),k=1.6-S.clapSens/100*1.3;
       // Claquement / bruit fort : montée brutale puis retombée en moins de 120 ms
       if(cand){
@@ -883,7 +889,7 @@ async function startEar(){
       // Voix : son qui dure, surtout entre 300 et 3400 Hz
       aL.getFloatFrequencyData(fb);
       let band=0,tot=0;for(let i=1;i<fb.length;i++){const e=10**(fb[i]/10);tot+=e;if(i>=b0&&i<=b1)band+=e}
-      const voiced=S.voice&&rms>floor*3.5*k&&tot>0&&band/tot>0.55;
+      const voiced=false&&rms>floor*3.5*k&&tot>0&&band/tot>0.55;
       if(voiced){vRun++;vGap=0;lastVoice=t;lastSeen=t;if(stereo&&vRun%3===0)vDirs.push(dirOf())}
       else if(++vGap>4){vRun=0;vDirs=[]}
       if(vRun>=13&&t-lastVoiceReact>6000&&alive&&!asleep&&!following&&!soundReq){
@@ -897,18 +903,16 @@ async function startEar(){
 }
 // Endormi : 1 claquement (ou 2 si coché) le réveille.
 // Éveillé : 1 bruit = il se tourne vers lui ; 2 claquements rapprochés = il se rendort.
+// Claquements de mains : endormi, ça le réveille ; éveillé, ça l'endort.
+// 1 ou 2 claquements suffisent (ou exactement 2 si la case est cochée).
 function onHit(t,dx){
-  lastSeen=now();
   if(!alive||t<cooldown)return;
-  claps++;F.blinkUntil=now()+90;clearTimeout(clapTimer);
-  if(!asleep){
-    if(claps===1)soundReq={x:dx};
-    else{claps=0;soundReq=null;cooldown=t+2500;sleepReq=true;moveId++;return}
-  }
+  claps++;F.blinkUntil=now()+90;clearTimeout(clapTimer);       // petit clignement : « j'ai entendu »
   clapTimer=setTimeout(()=>{
     const n=claps;claps=0;
-    if(!asleep||(S.clap2?n!==2:n>2))return;
-    cooldown=now()+2500;wakeReq=true;
+    if(S.clap2?n!==2:n>2)return;
+    cooldown=now()+2500;
+    if(asleep)wakeReq=true;else{sleepReq=true;moveId++}
   },650);
 }
 async function reactSound(){
