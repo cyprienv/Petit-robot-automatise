@@ -377,17 +377,27 @@ async function gDoubleTake(){                                    // regarde, rev
   look(0,0);await moveTo({pan:here('pan')-dir*rand(0.15,0.3),nod:here('nod')},{slow:1.2});await wait(rand(200,500));
   F.openT=1.25;look(dir,0);await moveTo({pan:here('pan')+dir*rand(0.3,0.45),nod:here('nod')},{slow:2.2,min:0.3});await wait(rand(900,1800));F.openT=1;
 }
+async function gSparkle(){                                       // yeux en croix qui scintillent, tout seul
+  showAnim('sparkle');
+  if(Math.random()<0.5)await moveTo({pan:here('pan'),tilt:pick([-1,1])*rand(0.15,0.35),nod:here('nod')},{slow:1,min:0.5});
+  await wait(rand(1200,3200));F.anim=null;
+  if(Math.random()<0.5)await moveTo({pan:here('pan'),tilt:0,nod:here('nod')},{slow:1,min:0.5});
+}
+async function gWink(){                                          // clin d'œil, tout seul
+  look(rand(-0.4,0.4),rand(-0.1,0.1));await wait(rand(200,600));
+  F.wink=pick([-1,1]);F.winkUntil=now()+rand(350,600);await wait(rand(700,1400));
+}
 let lastG=null;
 function nextGesture(){
   if(S.games&&now()-lastSeen>S.boredSec*1000&&now()-lastBored>S.boredSec*1000&&Math.random()<0.35)return ()=>playGame();   // il s'ennuie : il joue
-  if(Math.random()<0.08*S.danceOften/50)return dance;
+  if(Math.random()<rand(0.03,0.1)*S.danceOften/50)return dance;
   if(S.spinOften&&Math.random()<0.04)return gSpin;
   if(S.flipOften&&Math.random()<0.03)return flip;
   // poids selon l'humeur : dans la lune = lent et rêveur, alerte = vif
-  const w=E<0.3?{gDreamy:4,gMicro:3,gGlance:2,gIdle:3,gScan:1,gTurn:1,gStare:1}
-         :E>0.75?{gHop:3,gTurn:3,gDoubleTake:2,gTilt:2,gGlance:2,gMicro:1}
-         :{gTurn:3,gGlance:3,gMicro:2,gTilt:2,gIdle:2,gScan:1,gStare:1,gHop:1,gDreamy:1,gDoubleTake:1};
-  const fns={gDreamy,gMicro,gGlance,gIdle,gScan,gTurn,gStare,gHop,gTilt,gDoubleTake};
+  const w=E<0.3?{gDreamy:4,gMicro:3,gGlance:2,gIdle:3,gScan:1,gTurn:1,gStare:1,gWink:0.5}
+         :E>0.75?{gHop:3,gTurn:3,gDoubleTake:2,gTilt:2,gGlance:2,gMicro:1,gSparkle:1,gWink:1}
+         :{gTurn:3,gGlance:3,gMicro:2,gTilt:2,gIdle:2,gScan:1,gStare:1,gHop:1,gDreamy:1,gDoubleTake:1,gSparkle:0.7,gWink:0.8};
+  const fns={gDreamy,gMicro,gGlance,gIdle,gScan,gTurn,gStare,gHop,gTilt,gDoubleTake,gSparkle,gWink};
   const keys=Object.keys(w).filter(k=>k!==lastG);                 // jamais deux fois de suite le même
   let r=Math.random()*keys.reduce((a,k)=>a+w[k],0);
   for(const k of keys){r-=w[k];if(r<=0){lastG=k;return fns[k]}}
@@ -405,8 +415,8 @@ async function greet(){
 
 /* ---------- Sommeil / réveil ---------- */
 async function sleepPhase(){
-  F.mood='normal';F.openT=0.3;look(0,0.5);
-  await moveTo({pan:0,tilt:pick([-0.6,0.6]),nod:0},{min:2.5});   // s'endort la tête penchée sur le côté
+  F.mood='normal';F.openT=0.3;look(0,0.6);
+  await moveTo({pan:0,tilt:-0.8,nod:0},{min:2.5});              // s'endort la tête vers le sol (comme avant)
   F.mood='sleep';F.openT=1;asleep=true;sleepReq=false;
   const end=now()+S.sleep*1000;
   while(alive&&!wakeReq&&(!S.auto||now()<end)){F.glowT=0.35;await wait(2200);if(wakeReq)break;F.glowT=0.7;await wait(2200)}
@@ -469,12 +479,12 @@ async function path(fn,beats){
 const sn=x=>Math.sin(x*Math.PI*2);
 const ease=x=>x*x*(3-2*x);
 const ROUTINES=[
-  async function balancier(){showAnim('wave');            // balance gauche-droite en 8
-    await path(tb=>({pan:0.25*sn(tb/4),tilt:0.35*sn(tb/2)}),16)},
-  async function penche(){showAnim('eq');                 // penche d'un côté puis de l'autre, en rythme
-    await path(tb=>({tilt:0.7*sn(tb/4),pan:0.08*sn(tb/8)}),16)},
-  async function tourbillon(){showAnim('rings');          // grand cercle lent
-    await path(tb=>({pan:0.45*sn(tb/8),tilt:0.6*sn(tb/8+0.25)}),16)},
+  async function balancier(b){showAnim('wave');           // balance gauche-droite en 8
+    await path(tb=>({pan:0.25*sn(tb/4),tilt:0.35*sn(tb/2)}),b)},
+  async function penche(b){showAnim('eq');                // penche d'un côté puis de l'autre, en rythme
+    await path(tb=>({tilt:0.7*sn(tb/4),pan:0.08*sn(tb/8)}),b)},
+  async function tourbillon(b){showAnim('rings');         // grand cercle lent
+    await path(tb=>({pan:0.45*sn(tb/8),tilt:0.6*sn(tb/8+0.25)}),Math.max(8,b))},
   async function scanPiece(){                             // il scanne la pièce : un 360 avec la ligne qui traverse l'écran
     const dir=pick([-1,1]);SCANDIR=dir;showAnim('scan');await spin(dir)},
 ];
@@ -482,10 +492,12 @@ let dancing=false;
 async function dance(){
   if(dancing)return;dancing=true;E=1;
   await moveTo({pan:0,tilt:0,nod:0},{min:1});
-  const rs=[...ROUTINES].sort(()=>Math.random()-0.5).slice(0,2);   // 2 enchaînements au hasard
-  for(const r of rs){if(!alive||sleepReq)break;await r()}
-  showAnim('sparkle');await sleepMs(beat()*3000);
-  F.anim=null;F.mood='normal';look(0.3,0);F.wink=1;F.winkUntil=now()+450;await sleepMs(700);look(0,0);
+  const n=Math.random()<0.7?1:2;                                   // le plus souvent une seule danse, parfois deux
+  const rs=[...ROUTINES].sort(()=>Math.random()-0.5).slice(0,n);
+  for(const r of rs){if(!alive||sleepReq)break;await r(Math.round(rand(6,20)))}   // durée au hasard (en temps)
+  if(Math.random()<0.5){showAnim('sparkle');await sleepMs(beat()*rand(1500,3500))}
+  F.anim=null;F.mood='normal';
+  if(Math.random()<0.5){look(0.3,0);F.wink=pick([-1,1]);F.winkUntil=now()+450;await sleepMs(700);look(0,0)}
   await recenter();
   dancing=false;
 }
