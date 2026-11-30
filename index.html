@@ -38,6 +38,7 @@ input[type=range]{width:100%}
 
   <label>Vitesse de base <b id="vSpeed"></b></label><input id="speed" type="range" min="80" max="600" step="10">
   <label>Amplitude des gestes <b id="vAmp"></b></label><input id="amp" type="range" min="20" max="150" step="5">
+  <label>Durée éveillé (min) <b id="vAwake"></b></label><input id="awake" type="range" min="1" max="20" step="1">
   <label>Durée du sommeil (s) <b id="vSleep"></b></label><input id="sleep" type="range" min="5" max="120" step="5">
   <label>Luminosité <b id="vBright"></b></label><input id="bright" type="range" min="20" max="100" step="5">
   <label>Position de la ligne morte (%) <b id="vLine"></b></label><input id="line" type="range" min="0" max="100" step="1">
@@ -53,6 +54,7 @@ input[type=range]{width:100%}
   <div class="chk"><input type="checkbox" id="clap"><span>Réagir aux claquements de mains</span></div>
   <div class="chk"><input type="checkbox" id="clap2"><span>Exiger 2 claquements pour le réveiller (sinon 1 ou 2)</span></div>
   <label>Sensibilité du micro <b id="vClapSens"></b></label><input id="clapSens" type="range" min="10" max="100" step="5">
+  <div class="chk"><input type="checkbox" id="voice"><span>Te regarde quand tu lui parles</span></div>
   <div class="chk"><input type="checkbox" id="soundMirror"><span>Inverser la direction du son</span></div>
   <p style="margin-top:8px">Éveillé : un bruit fort, il se tourne vers lui. Deux claquements rapprochés, il se rendort.</p>
   <div class="chk"><input type="checkbox" id="auto"><span>Se réveille et se rendort aussi tout seul</span></div>
@@ -65,14 +67,14 @@ const $=s=>document.querySelector(s);
 const c=$('#c'),x=c.getContext('2d');
 const rand=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.length)];
 let asleep=false,wakeReq=false,sleepReq=false;
-const wait=ms=>new Promise(r=>{const t0=performance.now(),id=setInterval(()=>{if(performance.now()-t0>=ms||(ms>200&&(asleep?wakeReq:(sleepReq||soundReq||followWanted())))){clearInterval(id);r()}},30)});
+const wait=ms=>new Promise(r=>{const t0=performance.now(),id=setInterval(()=>{if(performance.now()-t0>=ms||(ms>200&&(asleep?wakeReq:(sleepReq||soundReq||voiceReq||followWanted())))){clearInterval(id);r()}},30)});
 
 /* ---------- Réglages (gardés sur le téléphone) ---------- */
-const DEF={speed:300,amp:100,sleep:25,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false,vision:true,camMirror:false,soundMirror:false,camPrev:false,clap:true,clapN:1,clapSens:50,auto:true};
+const DEF={speed:300,amp:100,sleep:10,awake:4,bright:80,line:57,lineV:false,lineShow:false,invPan:false,invTilt:false,invNod:false,vision:true,camMirror:false,soundMirror:false,camPrev:false,clap:true,voice:true,clapN:1,clapSens:50,auto:true};
 let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.getItem('robot')||'{}')}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot',JSON.stringify(S))}catch(_){}};
-for(const k of['speed','amp','sleep','bright','line','clapSens']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
-for(const k of['lineV','lineShow','invPan','invTilt','invNod','clap','auto','vision','camMirror','soundMirror','camPrev']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
+for(const k of['speed','amp','sleep','awake','bright','line','clapSens']){const el=$('#'+k),out=$('#v'+k[0].toUpperCase()+k.slice(1));el.value=S[k];out.textContent=S[k];el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()})}
+for(const k of['lineV','lineShow','invPan','invTilt','invNod','clap','auto','vision','camMirror','soundMirror','camPrev','voice']){const el=$('#'+k);el.checked=S[k];el.addEventListener('change',()=>{S[k]=el.checked;save()})}
 
 /* ---------- Protocole DJI (décodé depuis la capture) ---------- */
 function crc8(d){let c=0x77;for(const b of d){c^=b;for(let i=0;i<8;i++)c=c&1?(c>>1)^0x8C:c>>1}return c}
@@ -159,13 +161,14 @@ async function moveTo(t,minDur=0.6){
 async function still(){moveId++;vel={pan:0,tilt:0,nod:0};if(tx)for(let i=0;i<3;i++)await send(joy(0,0,0))}
 
 /* ---------- Visage : grille de points OLED ---------- */
-const F={open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0};
+const F={wink:0,winkUntil:0,open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0};
 let W=0,H=0,D=1;
 function size(){D=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;x.setTransform(D,0,0,D,0,0)}
 addEventListener('resize',size);size();
 function eyeAt(px,py,ex,ey,ew,eh,mood,side){
   let dx=(px-ex)/ew,dy=(py-ey)/eh;
   if(mood==='sleep'){const curve=0.35*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy-curve)<0.22}
+  if(side===1&&performance.now()<F.winkUntil){const curve=0.25*(1-Math.min(1,dx*dx));return Math.abs(dx)<=1&&Math.abs(dy*Math.max(0.06,F.open)-curve*0.5)<0.12}
   if(mood==='happy'){const curve=-0.35*(1-Math.min(1,dx*dx))+0.15;return Math.abs(dx)<=1&&Math.abs(dy-curve)<0.24}
   if(mood==='curious'){const s=side<0?1.18:0.82;dx/=s;dy/=s}
   return dx**4+dy**4<=1;
@@ -178,6 +181,7 @@ function render(now){
   const step=Math.max(9,Math.round(Math.min(W,H)/15));
   const cols=Math.floor(W/step),rows=Math.floor(H/step),ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
   const cx=W/2,cy=H/2,ew=Math.min(W*0.13,H*0.3),eh=Math.min(H*0.3,W*0.2)*Math.max(0.06,F.open);
+  const wk=now<F.winkUntil?F.wink:0,ehL=eh,ehR=eh,mL=wk===-1?'happy':F.mood,mR=wk===1?'happy':F.mood;   // clin d'œil
   const gap=Math.min(W*0.22,H*0.55),lookX=F.lx*W*0.12,lookY=F.ly*H*0.12;
   const lineP=S.line/100*(S.lineV?W:H),lineHalf=step*0.75;
   const a=S.bright/100*F.glow,r=step*0.32;
@@ -185,7 +189,7 @@ function render(now){
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
     const px=ox+i*step,py=oy+j*step;
     if(Math.abs((S.lineV?px:py)-lineP)<lineHalf)continue;
-    const lit=eyeAt(px,py,cx-gap+lookX,cy+lookY,ew,eh,F.mood,-1)||eyeAt(px,py,cx+gap+lookX,cy+lookY,ew,eh,F.mood,1);
+    const lit=eyeAt(px,py,cx-gap+lookX,cy+lookY,ew,wk===-1?Math.min(H*0.3,W*0.2):ehL,mL,-1)||eyeAt(px,py,cx+gap+lookX,cy+lookY,ew,wk===1?Math.min(H*0.3,W*0.2):ehR,mR,1);
     if(lit){x.beginPath();x.arc(px,py,r,0,7);x.fill()}
   }
   if(S.lineShow&&!$('#panel').classList.contains('hide')){x.fillStyle='rgba(255,60,60,.6)';S.lineV?x.fillRect(lineP-1,0,2,H):x.fillRect(0,lineP-1,W,2)}
@@ -264,14 +268,18 @@ async function wake(){
   await moveTo({nod:0},1.8);look(0,0);await wait(700);
 }
 async function lifeLoop(){
+  let first=true;
   while(alive){
-    await sleepPhase();if(!alive)break;
-    await wake();
-    if(alive&&!sleepReq&&S.vision)await seekHello();
-    const n=S.auto?Math.round(rand(5,10)):Infinity;
-    for(let i=0;i<n&&alive&&!sleepReq;i++){
-      if(soundReq){await reactSound();i--;continue}
-      if(followWanted()){await follow();i--;continue}
+    if(!first){await sleepPhase();if(!alive)break;await wake()}
+    else{F.mood='normal';F.openT=1;look(0,0)}                     // au démarrage, il est tout de suite éveillé
+    if(first&&alive)await greet();
+    first=false;
+    if(alive&&!sleepReq)await greet();
+    const until=S.auto?performance.now()+S.awake*60000*rand(0.8,1.2):Infinity;   // reste éveillé plusieurs minutes
+    for(let i=0;performance.now()<until&&alive&&!sleepReq;i++){
+      if(soundReq){await reactSound();continue}
+      if(voiceReq){await reactVoice();continue}
+      if(followWanted()){await follow();continue}
       drift();
       const g=E<0.3?pick([gestureDreamy,gestureDreamy,gestureScan,gestureTurn,gestureStare])
              :E>0.75?pick([gestureHop,gestureHop,gestureTurn,gestureYes,gestureNod,gestureTilt])
@@ -337,7 +345,27 @@ async function startEye(){
   },90);
 }
 function faceFresh(){return target&&!target.motion&&performance.now()-target.at<300}
-// Au réveil : il cherche quelqu'un du regard, et s'il trouve, il dit bonjour
+// Au réveil : il cherche quelqu'un du regard, et s'il trouve, il le salue (tête penchée + clin d'œil)
+// Salut : il tourne la tête vers la droite et fait un clin d'œil, puis revient
+async function greet(){
+  look(0.8,0);await wait(300);
+  await moveTo({pan:LIM.pan*0.5,nod:0,tilt:0,slow:1},0.8);
+  look(0.35,-0.1);await wait(400);
+  F.wink=1;F.winkUntil=performance.now()+450;await wait(700);
+  await moveTo({pan:0,slow:0.8},0.9);look(0,0);await wait(400);
+}
+// Cherche un visage du regard (d'abord du côté indiqué), renvoie true s'il en trouve un
+async function seekFace(pref){
+  ignoreUntil=0;await wait(500);if(faceFresh())return true;
+  const first=pref?Math.sign(pref):pick([-1,1]);
+  for(const side of[first,-first]){
+    if(!alive||sleepReq)return false;
+    look(side*0.7,0);
+    if(await moveTo({pan:side*LIM.pan*0.75,nod:0,slow:0.5,seek:true})==='found')return true;
+    await wait(400);if(faceFresh())return true;
+  }
+  look(0,0);return false;
+}
 async function seekHello(){
   ignoreUntil=0;const a=S.amp/100;let found=false;
   for(const side of pick([[-1,1],[1,-1]])){
@@ -351,10 +379,10 @@ async function seekHello(){
   // Bonjour ! : se tourne vers la personne, yeux rieurs, petit hochement et tête penchée
   for(let k=0;k<12&&faceFresh();k++){const t=target;look(t.x*0.6,t.y*0.6);vel.pan=t.x*Math.min(500,S.speed);vel.nod=-t.y*Math.min(350,S.speed*0.7);await new Promise(r=>setTimeout(r,50));for(const ax in vel)pos[ax]+=vel[ax]*0.05}
   vel={pan:0,tilt:0,nod:0};
-  F.mood='happy';await wait(300);
-  await gestureYes();
-  await moveTo({tilt:pick([-1,1])*LIM.tilt*0.5,slow:1.2},0.5);await wait(1200);
-  await moveTo({tilt:0,slow:1},0.5);F.mood='normal';
+  // Salut : il penche la tête à droite et fait un clin d'œil
+  await moveTo({tilt:LIM.tilt*0.6,slow:1.2},0.5);
+  await wait(250);F.winkUntil=performance.now()+650;await wait(1100);
+  await moveTo({tilt:0,slow:1},0.6);
   if(faceFresh()){ignoreUntil=0;await follow()}
 }
 async function follow(){
@@ -366,9 +394,10 @@ async function follow(){
     look(t.x*0.2,t.y*0.2);await wait(rand(1500,3000));ignoreUntil=performance.now()+1500;return;
   }
   F.mood='normal';F.openT=1.15;E=Math.max(E,0.6);
-  const end=performance.now()+rand(5000,14000);let lost=0;
+  let end=performance.now()+rand(5000,14000),lost=0;
   while(alive&&!sleepReq&&performance.now()<end){
     const now=performance.now(),t=target;
+    if(now-lastVoice<800)end=Math.max(end,now+3000);   // tant que tu lui parles, il reste sur toi
     if(!t||now-t.at>400){if(!lost)lost=now;if(now-lost>1500)break;vel.pan*=0.6;vel.nod*=0.6}
     else{
       lost=0;
@@ -401,23 +430,32 @@ async function startEar(){
     const aL=ac.createAnalyser(),aR=ac.createAnalyser();aL.fftSize=aR.fftSize=1024;sp2.connect(aL,0);sp2.connect(aR,1);
     const L=new Float32Array(1024),R=new Float32Array(1024);let floor=0.01,prev=0,stereo=null;earOn=true;
     const nch=ms.getAudioTracks()[0].getSettings().channelCount||1;
-    const maxLag=Math.ceil(ac.sampleRate*0.0006);                 // ~20 cm entre les micros, avec de la marge
+    const maxLag=Math.ceil(ac.sampleRate*0.0006);
+    const fb=new Float32Array(aL.frequencyBinCount),hz=ac.sampleRate/aL.fftSize,b0=Math.round(300/hz),b1=Math.round(3400/hz);
+    let pend=null,vRun=0,vGap=0,vDirs=[],lastVoiceReact=0;                 // ~20 cm entre les micros, avec de la marge
     setInterval(()=>{
       aL.getFloatTimeDomainData(L);aR.getFloatTimeDomainData(R);
       let pk=0,sum=0,diff=0;for(let i=0;i<1024;i++){const a=Math.abs(L[i]);if(a>pk)pk=a;sum+=L[i]*L[i];diff+=Math.abs(L[i]-R[i])}
       if(stereo===null&&sum>0.01){stereo=nch>1&&diff>1e-3*1024;$('#ear').textContent='Micro : à l’écoute ('+(stereo?'stéréo, il sait d’où vient le son':'mono, pas de direction')+')'}
       const rms=Math.sqrt(sum/1024),now=performance.now();
       const k=1.6-S.clapSens/100*1.3;
-      const isClap=S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prev*2.2&&now-lastClap>140;
-      if(isClap){
-        lastClap=now;let dx=null;
-        if(stereo){                                               // décalage entre les deux micros = direction
-          let best=-1e9,lag=0;
-          for(let l=-maxLag;l<=maxLag;l++){let c=0;for(let i=maxLag;i<1024-maxLag;i++)c+=L[i]*R[i+l];if(c>best){best=c;lag=l}}
-          dx=Math.max(-1,Math.min(1,-lag/maxLag*1.4))*(S.soundMirror?-1:1);
-        }
-        onClap(now,dx);
-      }else floor=floor*0.995+Math.min(rms,floor*3)*0.005;
+      const lagOf=()=>{let best=-1e9,lag=0;for(let l=-maxLag;l<=maxLag;l++){let c=0;for(let i=maxLag;i<1024-maxLag;i+=2)c+=L[i]*R[i+l];if(c>best){best=c;lag=l}}return Math.max(-1,Math.min(1,-lag/maxLag*1.4))*(S.soundMirror?-1:1)};
+      // Claquement : montée brutale, puis le son retombe en moins de 120 ms
+      if(pend){
+        if(rms<pend.rms*0.35){onClap(pend.at,pend.dx);pend=null}
+        else if(now-pend.at>120)pend=null;                       // ça dure : ce n'est pas un claquement (voix, musique…)
+      }
+      if(!pend&&S.clap&&rms>floor*8*k&&pk>0.35*k&&rms>prev*2.2&&now-lastClap>140){lastClap=now;pend={rms,at:now,dx:stereo?lagOf():null}}
+      // Voix : énergie soutenue surtout entre 300 et 3400 Hz
+      aL.getFloatFrequencyData(fb);
+      let band=0,tot=0;for(let i=1;i<fb.length;i++){const e=10**(fb[i]/10);tot+=e;if(i>=b0&&i<=b1)band+=e}
+      const voiced=S.voice&&rms>floor*3.5*k&&band/tot>0.55;
+      if(voiced){vRun++;vGap=0;if(stereo&&vRun%3===0)vDirs.push(lagOf())}else if(++vGap>4){vRun=0;vDirs=[]}
+      if(voiced)lastVoice=now;
+      if(vRun>=13&&now-lastVoiceReact>6000&&alive&&!asleep&&!following&&!soundReq){
+        lastVoiceReact=now;voiceReq={x:vDirs.length?vDirs.reduce((a,b)=>a+b,0)/vDirs.length:null};vRun=0;vDirs=[];
+      }
+      if(!voiced&&!pend)floor=floor*0.995+Math.min(rms,floor*3)*0.005;
       prev=rms;
     },20);
     if(!$('#ear').textContent.includes('('))$('#ear').textContent='Micro : à l’écoute';
@@ -425,7 +463,16 @@ async function startEar(){
 }
 // Éveillé : 1 bruit fort = il se tourne vers le son ; 2 claquements rapprochés = il se rendort.
 // Endormi : 1 ou 2 claquements (selon le réglage) = il se réveille.
-let soundReq=null;
+let soundReq=null,voiceReq=null,lastVoice=0;
+// Quelqu'un lui parle : il te cherche du regard (vers la voix si le micro est stéréo) puis te suit
+async function reactVoice(){
+  const r=voiceReq;voiceReq=null;if(!r)return;
+  const a=S.amp/100;F.openT=1.15;E=Math.max(E,0.6);
+  if(faceFresh()){ignoreUntil=0;await follow();F.openT=1;return}
+  if(r.x!==null){look(Math.sign(r.x)*0.8,0);await moveTo({pan:pos.pan/a+r.x*LIM.pan*0.6,slow:1.4},0.4)}
+  if(S.vision&&await seekFace(r.x)){await follow()}
+  F.openT=1;
+}
 function onClap(now,dx){
   if(!alive||now<cooldown)return;
   claps++;F.blinkUntil=performance.now()+90;
