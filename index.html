@@ -38,6 +38,7 @@ label.c input{width:20px;height:20px;flex:none}
   <button id="bt" class="main">Connecter le Ronin</button>
   <button id="life">Démarrer la vie du robot</button>
   <button id="home">Revenir au centre</button>
+  <button id="danceBtn">Faire une danse</button>
   <div class="st" id="st">Pas connecté · le visage marche quand même, pour tester</div>
 
   <h3>Écran</h3>
@@ -53,6 +54,10 @@ label.c input{width:20px;height:20px;flex:none}
   <label class="c"><input type="checkbox" id="invPan"><span>Inverser tourner</span></label>
   <label class="c"><input type="checkbox" id="invTilt"><span>Inverser pencher</span></label>
   <label class="c"><input type="checkbox" id="invNod"><span>Inverser haut/bas</span></label>
+
+  <h3>Danses</h3>
+  <label class="r">Envie de danser <b id="v-danceOften"></b></label><input id="danceOften" type="range" min="0" max="100" step="5">
+  <label class="r">Tempo (battements par minute) <b id="v-bpm"></b></label><input id="bpm" type="range" min="70" max="140" step="2">
 
   <h3>Sommeil</h3>
   <label class="c"><input type="checkbox" id="auto"><span>Se réveille et se rendort aussi tout seul</span></label>
@@ -92,13 +97,13 @@ const sleepMs=ms=>new Promise(r=>setTimeout(r,ms));
 /* =========================================================
    RÉGLAGES (gardés sur le téléphone)
    ========================================================= */
-const DEF={speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
+const DEF={danceOften:50,bpm:108,speed:300,amp:100,awake:4,sleep:10,bright:80,line:52,lineShow:false,flip:false,
   invPan:false,invTilt:false,invNod:false,auto:true,vision:true,camMirror:false,camPrev:false,
   clap:true,clap2:false,voice:true,soundMirror:false,clapSens:50};
 let S={...DEF};
 try{const saved=JSON.parse(localStorage.getItem('robot2')||'{}');S={...DEF,...saved}}catch(_){}
 const save=()=>{try{localStorage.setItem('robot2',JSON.stringify(S))}catch(_){}};
-for(const k of['speed','amp','awake','sleep','bright','line','clapSens']){
+for(const k of['speed','amp','awake','sleep','bright','line','clapSens','danceOften','bpm']){
   const el=$('#'+k),out=$('#v-'+k);el.value=S[k];out.textContent=S[k];
   el.addEventListener('input',()=>{S[k]=+el.value;out.textContent=S[k];save()});
 }
@@ -209,7 +214,7 @@ async function halt(){moveId++;zero();if(tx)for(let i=0;i<3;i++)await send(joyFr
    VISAGE : grille de points sur écran OLED
    ========================================================= */
 const c=$('#c'),g=c.getContext('2d');
-const F={open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0,wink:0,winkUntil:0};
+const F={anim:null,animT0:0,open:1,openT:1,lx:0,lxT:0,ly:0,lyT:0,mood:'normal',glow:1,glowT:1,blinkUntil:0,wink:0,winkUntil:0};
 const look=(x,y=0)=>{F.lxT=x;F.lyT=y};
 let W=0,H=0;
 function resize(){const D=devicePixelRatio||1;W=innerWidth;H=innerHeight;c.width=W*D;c.height=H*D;g.setTransform(D,0,0,D,0,0)}
@@ -239,20 +244,29 @@ function render(){
   const step=Math.max(9,Math.round(Math.min(W,H)/15));
   const cols=Math.floor(W/step),rows=Math.floor(H/step);
   const ox=(W-(cols-1)*step)/2,oy=(H-(rows-1)*step)/2;
-  const ew=Math.min(W*0.13,H*0.3),fullH=Math.min(H*0.3,W*0.2),eh=fullH*Math.max(0.06,F.open);
-  const gap=Math.min(W*0.22,H*0.55),cx=W/2+F.lx*W*0.12,cy=H/2+F.ly*H*0.12;
-  const wk=t<F.winkUntil?F.wink:0;
-  const eyes=[
-    {x:cx-gap,side:-1,h:wk===-1?fullH:eh,mood:wk===-1?'happy':F.mood},
-    {x:cx+gap,side:1, h:wk===1?fullH:eh, mood:wk===1?'happy':F.mood}];
   const L=deadLine(),band=step*0.75;
+  // Yeux : une colonne de 5 points chacun. On décale le visage pour qu'aucun œil ne touche la ligne cassée.
+  let baseX=W/2,baseY=H/2;const gap=Math.round(Math.min(W*0.2,H*0.5)/step)*step;
+  if(!L.v&&Math.abs(L.at-baseY)<3.2*step)baseY=L.at+(L.at<H/2?1:-1)*3.6*step;
+  if(L.v)for(const sx of[-1,1])if(Math.abs(baseX+sx*gap-L.at)<1.2*step)baseX+=(L.at<baseX+sx*gap?1:-1)*1.6*step;
+  const cx=baseX+F.lx*W*0.12,cy=baseY+F.ly*H*0.1;
+  const wk=t<F.winkUntil?F.wink:0;
+  const half=Math.max(0,Math.round(2*F.open));           // 2 = 5 points, 1 = 3 points, 0 = 1 point
+  const eyes=[{x:cx-gap,side:-1,mood:wk===-1?'happy':F.mood},{x:cx+gap,side:1,mood:wk===1?'happy':F.mood}];
+  const eyeDot=(di,dj,ey)=>{
+    if(ey.mood==='sleep')return dj===1&&Math.abs(di)<=1;                   // fermé : petit trait en bas
+    if(ey.mood==='happy')return(dj===0&&di===0)||(dj===1&&Math.abs(di)===1); // clin d'œil : ^
+    const h=ey.mood==='curious'?half+(ey.side<0?1:-1):half;                 // curieux : un œil plus grand
+    return di===0&&Math.abs(dj)<=Math.max(0,h);
+  };
   g.fillStyle=`rgba(255,255,255,${S.bright/100*F.glow})`;
   const r=step*0.32;
   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
     const px=ox+i*step,py=oy+j*step;
     if(Math.abs((L.v?px:py)-L.at)<band)continue;          // jamais de point sur la ligne cassée
     let lit=false;
-    for(const ey of eyes)if(inEye((px-ey.x)/ew,(py-cy)/ey.h,ey.mood,ey.side)){lit=true;break}
+    if(F.anim){const u=(px-W/2)/(Math.min(W,H)/2),v=(py-H/2)/(Math.min(W,H)/2);lit=ANIM[F.anim]((t-F.animT0)/1000,u,v,step/(Math.min(W,H)/2),px,py)}
+    else for(const ey of eyes)if(eyeDot(Math.round((px-ey.x)/step),Math.round((py-cy)/step),ey)){lit=true;break}
     if(lit){g.beginPath();g.arc(px,py,r,0,7);g.fill()}
   }
   if(S.lineShow&&!$('#panel').classList.contains('hide')){
@@ -270,7 +284,7 @@ requestAnimationFrame(render);
 let alive=false,asleep=false,following=false;
 let wakeReq=false,sleepReq=false,soundReq=null,voiceReq=null;
 // Attente qui s'interrompt dès que quelque chose demande son attention
-function pending(){return asleep?wakeReq:(sleepReq||!!soundReq||!!voiceReq||followWanted())}
+function pending(){return asleep?wakeReq:(sleepReq||danceReq||!!soundReq||!!voiceReq||followWanted())}
 function wait(ms){return new Promise(r=>{const t0=now(),id=setInterval(()=>{if(now()-t0>=ms||(ms>200&&pending())){clearInterval(id);r()}},30)})}
 
 // Humeur : 0 = dans la lune (lent, paupières lourdes), 1 = alerte (rapide, grands yeux)
@@ -319,6 +333,7 @@ async function gHop(){                                           // hop ! quelqu
   F.blinkUntil=now()+130;await wait(rand(300,900));
 }
 function nextGesture(){
+  if(Math.random()<0.08*S.danceOften/50)return dance;
   if(E<0.3)return pick([gDreamy,gDreamy,gScan,gTurn,gStare]);
   if(E>0.75)return pick([gHop,gHop,gTurn,gTurn,gTilt]);
   return pick([gTurn,gTurn,gTilt,gScan,gStare,gHop,gDreamy]);
@@ -350,6 +365,65 @@ async function wake(){
   await moveTo({pan:0,nod:0},{min:1.8});look(0,0);
 }
 
+
+/* =========================================================
+   DANSES : chorégraphies en rythme + animations en points
+   ========================================================= */
+const LEVELS=new Float32Array(8);       // niveaux du micro par bande (pour l'égaliseur)
+let micLive=false;
+const fr=x=>x-Math.floor(x);
+// Chaque animation dit si un point (u,v : -1..1 environ, centre = 0) est allumé à l'instant t (s)
+const ANIM={
+  // ondes en cercles qui partent du centre
+  rings:(t,u,v,d)=>{const r=Math.hypot(u,v);return r<1.6&&fr(r*2.2-t*1.6)<d*1.1},
+  // carrés concentriques
+  squares:(t,u,v,d)=>{const r=Math.max(Math.abs(u),Math.abs(v)*1.0);return r<1.6&&fr(r*2-t*1.3)<d*1.1},
+  // rayons qui jaillissent
+  rays:(t,u,v,d)=>{const r=Math.hypot(u,v),a=Math.atan2(v,u)/(Math.PI*2)*12,k=fr(t*1.2);return r>0.15&&r<0.25+k*1.5&&r>k*1.2&&Math.abs(fr(a+0.5)-0.5)*r*Math.PI*2/12<d*0.55},
+  // vague façon musique
+  wave:(t,u,v,d)=>Math.abs(v-0.55*Math.sin(u*3.2-t*5)*Math.cos(t*1.7))<d*0.6,
+  // égaliseur (suit le micro s'il entend quelque chose, sinon il invente)
+  eq:(t,u,v,d)=>{const cols=8,ci=Math.floor((u+1.6)/3.2*cols);if(ci<0||ci>=cols)return false;
+     const cx=-1.6+(ci+0.5)*3.2/cols;if(Math.abs(u-cx)>3.2/cols*0.32)return false;
+     const fake=0.25+0.6*Math.abs(Math.sin(t*(2.3+ci*0.7)+ci*1.3));
+     const h=micLive&&LEVELS[ci]>0.08?LEVELS[ci]:fake;return Math.abs(v)<h*0.95},
+  // croix qui grandit
+  plus:(t,u,v,d)=>{const k=fr(t*0.9)*1.6;return(Math.abs(u)<d*0.6||Math.abs(v)<d*0.6)&&Math.max(Math.abs(u),Math.abs(v))<k},
+  // yeux étincelles qui scintillent
+  sparkle:(t,u,v,d)=>{const s=0.18+0.12*Math.abs(Math.sin(t*6));
+     for(const ex of[-0.75,0.75]){const x=u-ex,y=v;if((Math.abs(x)<d*0.6&&Math.abs(y)<s*1.6)||(Math.abs(y)<d*0.6&&Math.abs(x)<s*1.6))return true}return false},
+};
+const showAnim=a=>{F.anim=a;F.animT0=now()};
+const beat=()=>60/S.bpm;
+// Mouvement calé sur un nombre de temps
+const onBeat=(t,beats)=>moveTo({pan:here('pan'),tilt:here('tilt'),nod:here('nod'),...t},{slow:3,min:beats*beat()});
+const ROUTINES=[
+  async function balancier(){showAnim('wave');            // la tête se balance gauche-droite
+    for(let i=0;i<4&&alive;i++){await onBeat({pan:-0.22,tilt:-0.25},2);await onBeat({pan:0.22,tilt:0.25},2)}},
+  async function penche(){showAnim('eq');                 // penche d'un côté puis de l'autre, en rythme
+    for(let i=0;i<4&&alive;i++){await onBeat({tilt:-0.75},1);await onBeat({tilt:0},1);await onBeat({tilt:0.75},1);await onBeat({tilt:0},1)}},
+  async function robot(){showAnim('squares');            // style robot : à-coups puis pauses
+    for(const p of[-0.3,-0.3,0,0.3,0.3,0,-0.15,0.15]){if(!alive)break;await onBeat({pan:p,tilt:p*1.5},0.5);await sleepMs(beat()*500)}},
+  async function tourbillon(){showAnim('rings');          // grand tour lent avec la tête qui bascule
+    await onBeat({pan:-0.5,tilt:0.6},4);showAnim('rays');await onBeat({pan:0.5,tilt:-0.6},4);await onBeat({pan:0,tilt:0},2)},
+  async function eclair(){showAnim('plus');               // petits mouvements vifs
+    for(let i=0;i<6&&alive;i++){await onBeat({pan:pick([-1,1])*rand(0.1,0.25),tilt:pick([-1,1])*rand(0.2,0.5)},0.5);await sleepMs(beat()*500)}},
+];
+let dancing=false;
+async function dance(){
+  if(dancing)return;dancing=true;E=1;
+  const rs=[...ROUTINES].sort(()=>Math.random()-0.5).slice(0,2);   // 2 enchaînements au hasard
+  for(const r of rs){if(!alive||sleepReq)break;await r()}
+  showAnim('sparkle');await onBeat({pan:0,tilt:0},2);await sleepMs(beat()*2000);
+  F.anim=null;F.mood='normal';look(0.3,0);F.wink=1;F.winkUntil=now()+450;await sleepMs(700);look(0,0);
+  dancing=false;
+}
+$('#danceBtn').addEventListener('click',async()=>{
+  if(!alive){await startLife()}
+  $('#panel').classList.add('hide');danceReq=true;
+});
+let danceReq=false;
+
 /* =========================================================
    BOUCLE DE VIE
    ========================================================= */
@@ -363,6 +437,7 @@ async function lifeLoop(){
     while(alive&&!sleepReq&&now()<until){
       if(soundReq){await reactSound();continue}
       if(voiceReq){await reactVoice();continue}
+      if(danceReq){danceReq=false;await dance();continue}
       if(followWanted()){await follow();continue}
       drift();await nextGesture()();await wait(rand(300,1500));
     }
@@ -376,7 +451,7 @@ async function startLife(){
   $('#panel').classList.add('hide');goFullscreen();startEar();startEye();lifeLoop();
 }
 async function stopLife(){
-  alive=false;asleep=false;wakeReq=sleepReq=false;soundReq=voiceReq=null;following=false;
+  alive=false;F.anim=null;dancing=false;danceReq=false;asleep=false;wakeReq=sleepReq=false;soundReq=voiceReq=null;following=false;
   await halt();F.mood='normal';F.openT=1;F.glowT=1;look(0,0);
   $('#life').textContent='Démarrer la vie du robot';
 }
@@ -495,7 +570,7 @@ async function startEar(){
     const maxLag=Math.ceil(ac.sampleRate*0.0006);
     const nch=ms.getAudioTracks()[0].getSettings().channelCount||1;
     let floor=0.01,prevRms=0,stereo=null,cand=null,lastHit=0,vRun=0,vGap=0,vDirs=[],lastVoiceReact=0;
-    earOn=true;$('#ear').textContent='Micro : à l’écoute';
+    earOn=true;micLive=true;$('#ear').textContent='Micro : à l’écoute';
     // Direction : décalage entre les deux micros (seulement si le micro est vraiment stéréo)
     const dirOf=()=>{let best=-1e9,lag=0;for(let l=-maxLag;l<=maxLag;l++){let s=0;for(let i=maxLag;i<1024-maxLag;i+=2)s+=L[i]*R[i+l];if(s>best){best=s;lag=l}}
       return clamp(-lag/maxLag*1.4,-1,1)*(S.soundMirror?-1:1)};
@@ -519,6 +594,7 @@ async function startEar(){
       if(vRun>=13&&t-lastVoiceReact>6000&&alive&&!asleep&&!following&&!soundReq){
         lastVoiceReact=t;voiceReq={x:vDirs.length?vDirs.reduce((a,b)=>a+b,0)/vDirs.length:null};vRun=0;vDirs=[];
       }
+      for(let b=0;b<8;b++){let m=-200;const a0=Math.round(2+b*b*1.6),a1=Math.round(2+(b+1)*(b+1)*1.6);for(let i=a0;i<a1&&i<fb.length;i++)m=Math.max(m,fb[i]);LEVELS[b]+=(clamp((m+90)/60,0,1)-LEVELS[b])*0.4}
       if(!voiced&&!cand)floor=floor*0.995+Math.min(rms,floor*3)*0.005;   // bruit de fond
       prevRms=rms;
     },20);
